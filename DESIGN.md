@@ -1,9 +1,8 @@
 # Design
 
-Kinisi is an iPhone-first training log. The user chose a dark green-blue frame around a light, data-focused weekly view, with muted teal accents and a translucent bottom navigation.
+Kinisi is an iPhone-first training log for quick use at the gym. Use a quiet, neutral surface, clear typography, and restrained blue actions. Apple-inspired translucent material is reserved for navigation and overlay chrome; workout data and input fields remain opaque and readable.
 
-- Lead with a chronological list of days and the activities recorded on each day.
-- Use concise data labels and tabular numbers. Show actual data only; identify unavailable Garmin data explicitly.
-- Keep the add-workout action visible and use clear loading, empty, and error states.
-- Use translucent material for navigation while preserving readable contrast and keyboard focus.
-- The monthly history lists days with recorded workouts and allows moving between months.
+- Lead with the chronological week and preserve the monthly history.
+- Give exercise search and editable set values priority in the workout editor. Common exercise names and abbreviations should be easy to find; custom names remain possible.
+- Keep controls touch-friendly, show units and actual values clearly, and preserve accessible labels, focus indicators, and reduced-transparency support.
+- Display actual data only, with clear loading, empty and error states. Approximate muscle targets are labeled as such.
