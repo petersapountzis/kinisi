@@ -59,12 +59,22 @@ async function checkGarmin(){
  }catch{$('#garmin-status').textContent='Garmin status unavailable';}
 }
 $('#sync-garmin').onclick=async event=>{const button=event.currentTarget;button.disabled=true;$('#garmin-status').textContent='Syncing Garmin…';try{const response=await fetch('/api/garmin/sync',{method:'POST'});if(response.status===409){await checkGarmin();return;}if(!response.ok)throw new Error('Garmin sync failed. Check the connection and try again.');await loadWeek();await checkGarmin();}catch(error){$('#garmin-status').textContent=error.message;}finally{button.disabled=false;}};
+let catalogPromise;
+function getCatalog(){if(!catalogPromise)catalogPromise=fetch('/api/exercises').then(response=>{if(!response.ok)throw new Error('Exercise catalog unavailable');return response.json()}).catch(error=>{catalogPromise=null;throw error});return catalogPromise;}
+function setupExercisePicker(card){
+ const input=$('[name=exercise]',card),id=$('[name=exercise_id]',card),category=$('[name=category]',card),results=$('.exercise-results',card),detail=$('.muscle-detail',card);
+ let library=null;
+ function showDetail(exercise){detail.replaceChildren();if(!exercise){detail.textContent=input.value?'Custom exercise · muscle targets not specified.':'Type a custom exercise or choose one from the catalog.';return;}for(const role of ['primary','secondary']){const targets=exercise.muscles.filter(m=>m.role===role);if(!targets.length)continue;const line=document.createElement('span'),label=document.createElement('strong');label.textContent=role==='primary'?'Primary: ':'Secondary: ';line.append(label,document.createTextNode(targets.map(m=>m.name).join(', ')));detail.append(line,document.createElement('br'));}if(!exercise.muscles.length)detail.textContent='No muscle targets available for this exercise.';}
+ function render(){results.replaceChildren();if(!library)return;const term=input.value.trim().toLowerCase();if(term.length<2&&category.value==='')return;const matches=library.exercises.filter(exercise=>(!category.value||exercise.categories.includes(category.value))&&(!term||`${exercise.name} ${exercise.muscles.map(m=>m.name).join(' ')}`.toLowerCase().includes(term)));for(const exercise of matches.slice(0,12)){const button=document.createElement('button');button.type='button';const name=document.createElement('span');name.textContent=exercise.name;const targets=document.createElement('small');targets.textContent=[exercise.categories.join(' / '),exercise.muscles.filter(m=>m.role==='primary').map(m=>m.name).join(', ')].filter(Boolean).join(' · ');button.append(name,targets);button.addEventListener('click',()=>{input.value=exercise.name;id.value=exercise.id;results.replaceChildren();showDetail(exercise)});results.append(button);}const count=document.createElement('p');count.className='result-count';count.textContent=matches.length?`${matches.length} matches${matches.length>12?' · refine your search':''}`:'No matches. You can use your own name.';results.append(count);}
+ input.addEventListener('input',()=>{id.value='';showDetail(null);render()});category.addEventListener('change',render);
+ getCatalog().then(data=>{if(!card.isConnected)return;library=data;const categories=[...new Set(data.exercises.flatMap(e=>e.categories).filter(Boolean))].sort();for(const name of categories)category.add(new Option(name,name));showDetail(data.exercises.find(e=>e.id===id.value)||null);}).catch(()=>{detail.textContent='Catalog unavailable. You can still enter a custom exercise.'});
+}
 function groupSets(sets) {
  const groups=[];
  for (const set of sets) {
   const last=groups[groups.length-1];
-  if (last && last.name===set.exercise) last.sets.push(set);
-  else groups.push({name:set.exercise,sets:[set]});
+  if (last && last.name===set.exercise && last.id===(set.exercise_id||null)) last.sets.push(set);
+  else groups.push({name:set.exercise,id:set.exercise_id||null,sets:[set]});
  }
  return groups;
 }
@@ -72,6 +82,7 @@ function addExercise(group=null) {
  const card=$('#exercise-template').content.firstElementChild.cloneNode(true);
  const first=group?.sets[0];
  $('[name=exercise]',card).value=group?.name||'';
+ $('[name=exercise_id]',card).value=group?.id||'';
  $('[name=count]',card).value=group ? group.sets.length : 3;
  for (const field of ['reps','weight','unit']) $(`[name=default-${field}]`,card).value=first?.[field] ?? (field==='unit'?'lb':'');
  function addRow(set=null) {
@@ -100,6 +111,7 @@ function addExercise(group=null) {
  }
  $('.remove-exercise',card).onclick=()=>{if(confirm('Remove this exercise and its sets?'))card.remove()};
  $('#exercises').append(card);
+ setupExercisePicker(card);
 }
 async function loadCandidates(date,selected=null){
  const sequence=++candidateSequence, select=form.elements.garmin_activity_id;select.disabled=true;$('#garmin-link-hint').textContent='Checking Garmin activities…';
@@ -118,7 +130,7 @@ form.addEventListener('submit',async event=>{
  event.preventDefault();
  const cards=[...document.querySelectorAll('.exercise-card')];
  if(!cards.length){$('#form-error').textContent='Add at least one exercise.';return;}
- const sets=cards.flatMap(card=>[...card.querySelectorAll('.set-row')].map(row=>({exercise:$('[name=exercise]',card).value,reps:Number($('[name=reps]',row).value),weight:Number($('[name=weight]',row).value),unit:$('[name=unit]',row).value})));
+ const sets=cards.flatMap(card=>[...card.querySelectorAll('.set-row')].map(row=>({exercise:$('[name=exercise]',card).value,exercise_id:$('[name=exercise_id]',card).value||null,reps:Number($('[name=reps]',row).value),weight:Number($('[name=weight]',row).value),unit:$('[name=unit]',row).value})));
  if(sets.length>100){$('#form-error').textContent='A workout can contain at most 100 sets.';return;}
  const payload={date:form.elements.date.value,title:form.elements.title.value,garmin_activity_id:form.elements.garmin_activity_id.value?Number(form.elements.garmin_activity_id.value):null,sets};
  if(form.elements.garmin_activity_id.disabled){$('#form-error').textContent='Wait for Garmin activities to load.';return;}

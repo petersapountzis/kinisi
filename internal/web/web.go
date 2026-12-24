@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/petersapountzis/kinisi/internal/catalog"
 	"github.com/petersapountzis/kinisi/internal/garmin"
 	"github.com/petersapountzis/kinisi/internal/store"
 	"github.com/petersapountzis/kinisi/internal/training"
@@ -49,6 +50,15 @@ func HandlerWithCoach(store Storage, coach Suggester, syncers ...Syncer) http.Ha
 	coachRoutes(mux, store, coach)
 	planRoutes(mux, store)
 	foodRoutes(mux, store)
+	mux.HandleFunc("GET /api/exercises", func(w http.ResponseWriter, r *http.Request) {
+		library, err := catalog.Load()
+		if err != nil {
+			http.Error(w, "exercise catalog unavailable", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(library)
+	})
 	mux.HandleFunc("GET /api/workouts", func(w http.ResponseWriter, r *http.Request) {
 		from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
 		if _, err := time.Parse("2006-01-02", from); err != nil {

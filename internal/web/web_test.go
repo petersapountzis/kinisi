@@ -91,3 +91,17 @@ func TestGarminStatus(t *testing.T) {
 		t.Fatalf("status: %d %s", res.Code, res.Body.String())
 	}
 }
+
+func TestExerciseCatalogAPI(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	req := httptest.NewRequest(http.MethodGet, "/api/exercises", nil)
+	w := httptest.NewRecorder()
+	Handler(db).ServeHTTP(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"name":"Floor Dips"`) || !strings.Contains(w.Body.String(), `"muscles"`) {
+		t.Fatalf("catalog: %d", w.Code)
+	}
+}

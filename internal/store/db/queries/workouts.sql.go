@@ -11,16 +11,17 @@ import (
 )
 
 const addSet = `-- name: AddSet :exec
-INSERT INTO sets (workout_id, position, exercise, reps, weight, unit) VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO sets (workout_id, position, exercise, reps, weight, unit, exercise_id) VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type AddSetParams struct {
-	WorkoutID int64   `json:"workout_id"`
-	Position  int64   `json:"position"`
-	Exercise  string  `json:"exercise"`
-	Reps      int64   `json:"reps"`
-	Weight    float64 `json:"weight"`
-	Unit      string  `json:"unit"`
+	WorkoutID  int64          `json:"workout_id"`
+	Position   int64          `json:"position"`
+	Exercise   string         `json:"exercise"`
+	Reps       int64          `json:"reps"`
+	Weight     float64        `json:"weight"`
+	Unit       string         `json:"unit"`
+	ExerciseID sql.NullString `json:"exercise_id"`
 }
 
 func (q *Queries) AddSet(ctx context.Context, arg AddSetParams) error {
@@ -31,6 +32,7 @@ func (q *Queries) AddSet(ctx context.Context, arg AddSetParams) error {
 		arg.Reps,
 		arg.Weight,
 		arg.Unit,
+		arg.ExerciseID,
 	)
 	return err
 }
@@ -67,7 +69,7 @@ func (q *Queries) DeleteWorkoutSets(ctx context.Context, workoutID int64) error 
 }
 
 const listWorkoutSets = `-- name: ListWorkoutSets :many
-SELECT w.id, w.date, w.title, w.garmin_activity_id, s.exercise, s.reps, s.weight, s.unit
+SELECT w.id, w.date, w.title, w.garmin_activity_id, s.exercise, s.exercise_id, s.reps, s.weight, s.unit
 FROM workouts w JOIN sets s ON s.workout_id = w.id
 WHERE w.date >= ? AND w.date <= ?
 ORDER BY w.date, w.id, s.position
@@ -79,14 +81,15 @@ type ListWorkoutSetsParams struct {
 }
 
 type ListWorkoutSetsRow struct {
-	ID               int64         `json:"id"`
-	Date             string        `json:"date"`
-	Title            string        `json:"title"`
-	GarminActivityID sql.NullInt64 `json:"garmin_activity_id"`
-	Exercise         string        `json:"exercise"`
-	Reps             int64         `json:"reps"`
-	Weight           float64       `json:"weight"`
-	Unit             string        `json:"unit"`
+	ID               int64          `json:"id"`
+	Date             string         `json:"date"`
+	Title            string         `json:"title"`
+	GarminActivityID sql.NullInt64  `json:"garmin_activity_id"`
+	Exercise         string         `json:"exercise"`
+	ExerciseID       sql.NullString `json:"exercise_id"`
+	Reps             int64          `json:"reps"`
+	Weight           float64        `json:"weight"`
+	Unit             string         `json:"unit"`
 }
 
 func (q *Queries) ListWorkoutSets(ctx context.Context, arg ListWorkoutSetsParams) ([]ListWorkoutSetsRow, error) {
@@ -104,6 +107,7 @@ func (q *Queries) ListWorkoutSets(ctx context.Context, arg ListWorkoutSetsParams
 			&i.Title,
 			&i.GarminActivityID,
 			&i.Exercise,
+			&i.ExerciseID,
 			&i.Reps,
 			&i.Weight,
 			&i.Unit,

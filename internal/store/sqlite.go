@@ -66,7 +66,7 @@ func (s *Store) Save(ctx context.Context, w *training.Workout) error {
 		}
 	}
 	for i, set := range w.Sets {
-		if err = q.AddSet(ctx, queries.AddSetParams{WorkoutID: w.ID, Position: int64(i), Exercise: set.Exercise, Reps: int64(set.Reps), Weight: set.Weight, Unit: set.Unit}); err != nil {
+		if err = q.AddSet(ctx, queries.AddSetParams{WorkoutID: w.ID, Position: int64(i), Exercise: set.Exercise, Reps: int64(set.Reps), Weight: set.Weight, Unit: set.Unit, ExerciseID: nullableString(set.ExerciseID)}); err != nil {
 			return err
 		}
 	}
@@ -84,7 +84,7 @@ func (s *Store) List(ctx context.Context, from, to string) ([]training.Workout, 
 			out = append(out, training.Workout{ID: row.ID, Date: row.Date, Title: row.Title, GarminActivityID: optionalID(row.GarminActivityID)})
 			last = row.ID
 		}
-		out[len(out)-1].Sets = append(out[len(out)-1].Sets, training.Set{Exercise: row.Exercise, Reps: int(row.Reps), Weight: row.Weight, Unit: row.Unit})
+		out[len(out)-1].Sets = append(out[len(out)-1].Sets, training.Set{Exercise: row.Exercise, ExerciseID: optionalString(row.ExerciseID), Reps: int(row.Reps), Weight: row.Weight, Unit: row.Unit})
 	}
 	return out, nil
 }
@@ -114,4 +114,17 @@ func optionalID(id sql.NullInt64) *int64 {
 		return nil
 	}
 	return &id.Int64
+}
+
+func nullableString(value *string) sql.NullString {
+	if value == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *value, Valid: true}
+}
+func optionalString(value sql.NullString) *string {
+	if !value.Valid {
+		return nil
+	}
+	return &value.String
 }

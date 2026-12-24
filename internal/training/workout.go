@@ -5,13 +5,16 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/petersapountzis/kinisi/internal/catalog"
 )
 
 type Set struct {
-	Exercise string  `json:"exercise"`
-	Reps     int     `json:"reps"`
-	Weight   float64 `json:"weight"`
-	Unit     string  `json:"unit"`
+	Exercise   string  `json:"exercise"`
+	ExerciseID *string `json:"exercise_id,omitempty"`
+	Reps       int     `json:"reps"`
+	Weight     float64 `json:"weight"`
+	Unit       string  `json:"unit"`
 }
 type Workout struct {
 	ID               int64  `json:"id"`
@@ -38,6 +41,17 @@ func (w *Workout) Validate() error {
 	for i := range w.Sets {
 		s := &w.Sets[i]
 		s.Exercise = strings.TrimSpace(s.Exercise)
+		if s.ExerciseID != nil {
+			library, err := catalog.Load()
+			if err != nil {
+				return errors.New("exercise catalog unavailable")
+			}
+			exercise, ok := library.Lookup(*s.ExerciseID)
+			if !ok {
+				return errors.New("unknown exercise")
+			}
+			s.Exercise = exercise.Name
+		}
 		if len(s.Exercise) == 0 || len(s.Exercise) > 100 {
 			return errors.New("each set needs an exercise name")
 		}

@@ -29,11 +29,11 @@ type Target struct {
 	Group string `json:"group"`
 }
 type Exercise struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Category  string   `json:"category"`
-	Equipment []string `json:"equipment"`
-	Muscles   []Target `json:"muscles"`
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Categories []string `json:"categories"`
+	Equipment  []string `json:"equipment"`
+	Muscles    []Target `json:"muscles"`
 }
 type Catalog struct {
 	Version   string     `json:"version"`
@@ -59,7 +59,7 @@ func parse(exercises, muscles []byte) (*Catalog, error) {
 			ID        string `json:"id"`
 			Name      string `json:"name"`
 			Status    string `json:"status"`
-			Category  string `json:"category"`
+			Modality  string `json:"modality"`
 			Equipment []struct {
 				ID string `json:"id"`
 			} `json:"equipment"`
@@ -97,11 +97,11 @@ func parse(exercises, muscles []byte) (*Catalog, error) {
 		if _, exists := result.byID[r.ID]; exists {
 			return nil, fmt.Errorf("duplicate exercise %s", r.ID)
 		}
-		category := r.Category
-		if category == "Andere" {
-			category = "Other"
+		entry := Exercise{ID: r.ID, Name: r.Name, Categories: []string{}, Equipment: []string{}, Muscles: []Target{}}
+		categories := map[string]bool{}
+		if r.Modality == "cardio" {
+			categories["Cardio"] = true
 		}
-		entry := Exercise{ID: r.ID, Name: r.Name, Category: category, Equipment: []string{}, Muscles: []Target{}}
 		for _, e := range r.Equipment {
 			entry.Equipment = append(entry.Equipment, e.ID)
 		}
@@ -111,7 +111,21 @@ func parse(exercises, muscles []byte) (*Catalog, error) {
 				return nil, fmt.Errorf("unknown muscle %s", m.ID)
 			}
 			entry.Muscles = append(entry.Muscles, Target{ID: node.ID, Name: node.Name, Group: node.Group, Role: m.Role})
+			if m.Role == "primary" {
+				group, ok := names[node.Group]
+				if !ok {
+					return nil, fmt.Errorf("unknown muscle group %s", node.Group)
+				}
+				categories[group.Name] = true
+			}
 		}
+		for category := range categories {
+			entry.Categories = append(entry.Categories, category)
+		}
+		if len(entry.Categories) == 0 {
+			entry.Categories = append(entry.Categories, "Other")
+		}
+		sort.Strings(entry.Categories)
 		result.Exercises = append(result.Exercises, entry)
 		result.byID[entry.ID] = entry
 	}

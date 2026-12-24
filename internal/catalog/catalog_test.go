@@ -22,3 +22,21 @@ func TestCatalogIntegrity(t *testing.T) {
 		}
 	}
 }
+
+func TestCategoriesFollowPrimaryMuscles(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exercise, ok := c.Lookup("1583")
+	if !ok {
+		t.Fatal("missing exercise")
+	}
+	got := map[string]bool{}
+	for _, category := range exercise.Categories {
+		got[category] = true
+	}
+	if !got["Chest"] || !got["Triceps"] || got["Back"] {
+		t.Fatalf("unexpected categories: %+v", exercise.Categories)
+	}
+}

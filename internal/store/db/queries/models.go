@@ -45,13 +45,14 @@ type PlannedSession struct {
 }
 
 type Set struct {
-	ID        int64   `json:"id"`
-	WorkoutID int64   `json:"workout_id"`
-	Position  int64   `json:"position"`
-	Exercise  string  `json:"exercise"`
-	Reps      int64   `json:"reps"`
-	Weight    float64 `json:"weight"`
-	Unit      string  `json:"unit"`
+	ID         int64          `json:"id"`
+	WorkoutID  int64          `json:"workout_id"`
+	Position   int64          `json:"position"`
+	Exercise   string         `json:"exercise"`
+	Reps       int64          `json:"reps"`
+	Weight     float64        `json:"weight"`
+	Unit       string         `json:"unit"`
+	ExerciseID sql.NullString `json:"exercise_id"`
 }
 
 type Workout struct {

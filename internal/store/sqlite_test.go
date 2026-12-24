@@ -74,7 +74,30 @@ func TestMigrateExistingDatabase(t *testing.T) {
 		t.Fatalf("legacy data: %+v %v", got, err)
 	}
 	var version int
-	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 6 {
+	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 7 {
 		t.Fatalf("migration version: %d %v", version, err)
+	}
+}
+
+func TestExerciseIDsAndCustomNames(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	id := "1000"
+	w := training.Workout{Date: "2026-12-23", Title: "Upper", Sets: []training.Set{{Exercise: "wrong name", ExerciseID: &id, Reps: 8, Weight: 0, Unit: "lb"}, {Exercise: "My custom movement", Reps: 8, Weight: 10, Unit: "lb"}}}
+	if err = db.Save(ctx, &w); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.List(ctx, w.Date, w.Date)
+	if err != nil || len(got) != 1 || got[0].Sets[0].ExerciseID == nil || *got[0].Sets[0].ExerciseID != id || got[0].Sets[0].Exercise != "Floor Dips" || got[0].Sets[1].ExerciseID != nil || got[0].Sets[1].Exercise != "My custom movement" {
+		t.Fatalf("exercise identity: %+v %v", got, err)
+	}
+	bad := "not-in-catalog"
+	w.Sets[0].ExerciseID = &bad
+	if err = db.Save(ctx, &w); err == nil {
+		t.Fatal("unknown exercise ID accepted")
 	}
 }
