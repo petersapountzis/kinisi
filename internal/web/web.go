@@ -198,6 +198,10 @@ func HandlerWithCoach(store Storage, coach Suggester, syncers ...Syncer) http.Ha
 		}
 		n, err := syncers[0].Sync(r.Context())
 		if err != nil {
+			if errors.Is(err, garmin.ErrSyncInProgress) {
+				http.Error(w, "Garmin sync is already running", http.StatusConflict)
+				return
+			}
 			http.Error(w, "Garmin sync failed; check the key and try again", http.StatusBadGateway)
 			return
 		}

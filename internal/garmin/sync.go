@@ -42,10 +42,12 @@ type SyncStatus struct {
 
 func (s *Syncer) Status() SyncStatus { s.statusMu.RLock(); defer s.statusMu.RUnlock(); return s.status }
 
+var ErrSyncInProgress = errors.New("Garmin sync is already running")
+
 // Sync retrieves pages before making any database changes, preventing partial imports.
 func (s *Syncer) Sync(ctx context.Context) (count int, syncErr error) {
 	if !s.mu.TryLock() {
-		return 0, errors.New("Garmin sync is already running")
+		return 0, ErrSyncInProgress
 	}
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
@@ -71,6 +73,14 @@ func (s *Syncer) Sync(ctx context.Context) (count int, syncErr error) {
 	checkpoint, err := s.Store.GarminSyncState(ctx)
 	if err != nil {
 		return 0, err
+	}
+	if !checkpoint.LastSuccess.IsZero() {
+		s.statusMu.Lock()
+		if s.status.LastSuccess == nil {
+			last := checkpoint.LastSuccess
+			s.status.LastSuccess = &last
+		}
+		s.statusMu.Unlock()
 	}
 	full := checkpoint.LastFullSuccess.IsZero() || now.Sub(checkpoint.LastFullSuccess) >= 7*24*time.Hour || checkpoint.LastFullSuccess.After(now) || checkpoint.LastSuccess.IsZero() || checkpoint.LastSuccess.After(now)
 	from, to := "", ""

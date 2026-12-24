@@ -58,7 +58,7 @@ async function checkGarmin(){
   lastSyncSuccess=state.last_success||null;syncStatusLoaded=true;
  }catch{$('#garmin-status').textContent='Garmin status unavailable';}
 }
-$('#sync-garmin').onclick=async event=>{const button=event.currentTarget;button.disabled=true;$('#garmin-status').textContent='Syncing Garmin…';try{const response=await fetch('/api/garmin/sync',{method:'POST'});if(!response.ok)throw new Error('Garmin sync failed. Check the connection and try again.');await loadWeek();await checkGarmin();}catch(error){$('#garmin-status').textContent=error.message;}finally{button.disabled=false;}};
+$('#sync-garmin').onclick=async event=>{const button=event.currentTarget;button.disabled=true;$('#garmin-status').textContent='Syncing Garmin…';try{const response=await fetch('/api/garmin/sync',{method:'POST'});if(response.status===409){await checkGarmin();return;}if(!response.ok)throw new Error('Garmin sync failed. Check the connection and try again.');await loadWeek();await checkGarmin();}catch(error){$('#garmin-status').textContent=error.message;}finally{button.disabled=false;}};
 function groupSets(sets) {
  const groups=[];
  for (const set of sets) {

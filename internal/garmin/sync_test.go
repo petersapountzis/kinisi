@@ -141,3 +141,20 @@ func TestSyncUsesFullThenIncrementalAndFullAgain(t *testing.T) {
 		t.Fatal("expected periodic full sync")
 	}
 }
+
+func TestFailedFirstAttemptShowsPersistedSuccess(t *testing.T) {
+	previous := time.Now().Add(-time.Hour).UTC()
+	store := &fakeStore{checkpoint: SyncCheckpoint{LastSuccess: previous, LastFullSuccess: previous}}
+	page := make([]Activity, 100)
+	for i := range page {
+		page[i].ID = int64(i + 1)
+	}
+	s := Syncer{Client: fakeClient{pages: map[int][]Activity{0: page}, fail: 100}, Store: store, Key: "key"}
+	if _, err := s.Sync(context.Background()); err == nil {
+		t.Fatal("expected failure")
+	}
+	status := s.Status()
+	if status.LastSuccess == nil || !status.LastSuccess.Equal(previous) || status.LastOutcome != "failed" {
+		t.Fatalf("unexpected status: %+v", status)
+	}
+}
