@@ -6,3 +6,4 @@ Kinisi is an iPhone-first training log for quick use at the gym. Use a quiet, ne
 - Give exercise search and editable set values priority in the workout editor. Common exercise names and abbreviations should be easy to find; custom names remain possible.
 - Keep controls touch-friendly, show units and actual values clearly, and preserve accessible labels, focus indicators, and reduced-transparency support.
 - Display actual data only, with clear loading, empty and error states. Approximate muscle targets are labeled as such.
+- Keep interface copy concise. Remove explanatory descriptions when the label or action is already clear; retain essential status, errors, and meaningful data limitations.
