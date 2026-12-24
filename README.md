@@ -12,6 +12,22 @@ go run ./cmd/kinisi
 
 Open http://127.0.0.1:8080. The SQLite database is stored in `kinisi.db` by default. Set `KINISI_DB` to use a different path. The server binds to localhost by default; it has **no authentication** and is not ready to expose to a network or the internet.
 
+## Development with automatic reload
+
+Requires Go 1.23+ and Node 22.18+ (the repository includes an `.nvmrc` for Node 22). From the repository root:
+
+```sh
+nvm use
+npm ci --prefix frontend
+node scripts/dev.mjs
+```
+
+Open http://127.0.0.1:8080. Stop any existing Kinisi server on that port first. The watcher rebuilds the React bundle and Go server when application source files change, then refreshes open development pages. If a form has been edited or a dialog is open, it offers a reload instead of discarding the current input. This is a full page reload, not React hot module replacement. Configuration changes in `.env` require restarting the watcher. Set `KINISI_DEV_PORT` to choose a different local port. The development proxy binds only to localhost and does not provide authentication.
+
+The overview and week list use React; the workout editor and other screens still use plain JavaScript as the migration continues. The built React bundle is committed so `go run ./cmd/kinisi` remains available without Node. After changing React source, run `npm run build --prefix frontend` and commit the generated bundle with the source.
+
+ESLint and Prettier are configured for React source. In VSCodium, the workspace recommends their extensions and enables formatting on save. Run `npm run lint --prefix frontend` and `npm run format:check --prefix frontend` to check the frontend, or `npm run format --prefix frontend` to format it.
+
 ## SQL queries
 
 The SQL schema and named queries live under `internal/store/db`. Generated Go code is committed. To regenerate after changing SQL, install [sqlc](https://docs.sqlc.dev/) version 1.28.0 and run:

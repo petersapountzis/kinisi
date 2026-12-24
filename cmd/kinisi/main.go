@@ -38,6 +38,20 @@ func main() {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
+			// Development rebuilds restart this process. Avoid re-syncing on every save.
+			if os.Getenv("KINISI_DEV_RELOAD") == "1" {
+				if checkpoint, err := db.GarminSyncState(ctx); err == nil && !checkpoint.LastSuccess.IsZero() {
+					if delay := time.Until(checkpoint.LastSuccess.Add(time.Hour)); delay > 0 && delay <= time.Hour {
+						timer := time.NewTimer(delay)
+						defer timer.Stop()
+						select {
+						case <-ctx.Done():
+							return
+						case <-timer.C:
+						}
+					}
+				}
+			}
 			worker.Run(ctx, time.Hour, func(error) { log.Print("Garmin sync failed; will retry automatically") })
 		}()
 	}
