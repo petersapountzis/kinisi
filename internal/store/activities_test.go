@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/petersapountzis/kinisi/internal/garmin"
 	"github.com/petersapountzis/kinisi/internal/training"
@@ -74,5 +75,31 @@ func TestLinkGarminActivity(t *testing.T) {
 	duplicate.ID = 0
 	if err = db.Save(ctx, &duplicate); err == nil {
 		t.Fatal("expected duplicate link to fail")
+	}
+}
+
+func TestSyncCheckpointIsAtomic(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "kinisi.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	checkpoint := garmin.SyncCheckpoint{LastSuccess: now, LastFullSuccess: now}
+	items := []garmin.Activity{{ID: 1, StartLocal: "2026-12-23"}, {ID: 2, StartLocal: "bad"}}
+	if err = db.SaveGarminSync(ctx, items, checkpoint); err == nil {
+		t.Fatal("expected invalid activity error")
+	}
+	got, err := db.GarminSyncState(ctx)
+	if err != nil || !got.LastSuccess.IsZero() {
+		t.Fatalf("checkpoint was saved on failure: %+v %v", got, err)
+	}
+	if err = db.SaveGarminSync(ctx, items[:1], checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	got, err = db.GarminSyncState(ctx)
+	if err != nil || !got.LastSuccess.Equal(now) || !got.LastFullSuccess.Equal(now) {
+		t.Fatalf("checkpoint missing: %+v %v", got, err)
 	}
 }

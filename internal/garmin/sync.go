@@ -11,10 +11,11 @@ import (
 
 type ActivityClient interface {
 	Token(context.Context, string) (string, error)
-	Activities(context.Context, string, int, int) ([]Activity, error)
+	Activities(context.Context, string, int, int, string, string) ([]Activity, error)
 }
 type ActivityStore interface {
-	ImportActivities(context.Context, []Activity) error
+	GarminSyncState(context.Context) (SyncCheckpoint, error)
+	SaveGarminSync(context.Context, []Activity, SyncCheckpoint) error
 }
 type Syncer struct {
 	Client   ActivityClient
@@ -23,6 +24,12 @@ type Syncer struct {
 	mu       sync.Mutex
 	statusMu sync.RWMutex
 	status   SyncStatus
+}
+
+// SyncCheckpoint records committed Garmin import timestamps.
+type SyncCheckpoint struct {
+	LastSuccess     time.Time
+	LastFullSuccess time.Time
 }
 
 // SyncStatus contains no credentials or health information.
@@ -61,6 +68,16 @@ func (s *Syncer) Sync(ctx context.Context) (count int, syncErr error) {
 	if strings.TrimSpace(s.Key) == "" {
 		return 0, errors.New("Garmin key is not configured")
 	}
+	checkpoint, err := s.Store.GarminSyncState(ctx)
+	if err != nil {
+		return 0, err
+	}
+	full := checkpoint.LastFullSuccess.IsZero() || now.Sub(checkpoint.LastFullSuccess) >= 7*24*time.Hour || checkpoint.LastFullSuccess.After(now) || checkpoint.LastSuccess.IsZero() || checkpoint.LastSuccess.After(now)
+	from, to := "", ""
+	if !full {
+		from = checkpoint.LastSuccess.AddDate(0, 0, -14).Format("2006-01-02")
+		to = now.AddDate(0, 0, 2).Format("2006-01-02")
+	}
 	token, err := s.Client.Token(ctx, s.Key)
 	if err != nil {
 		return 0, err
@@ -69,7 +86,7 @@ func (s *Syncer) Sync(ctx context.Context) (count int, syncErr error) {
 	all := []Activity{}
 	seen := map[int64]bool{}
 	for page := 0; page < maxPages; page++ {
-		items, err := s.Client.Activities(ctx, token, page*pageSize, pageSize)
+		items, err := s.Client.Activities(ctx, token, page*pageSize, pageSize, from, to)
 		if err != nil {
 			return 0, err
 		}
@@ -87,7 +104,11 @@ func (s *Syncer) Sync(ctx context.Context) (count int, syncErr error) {
 			all = append(all, item)
 		}
 		if len(items) < pageSize {
-			if err = s.Store.ImportActivities(ctx, all); err != nil {
+			next := SyncCheckpoint{LastSuccess: now, LastFullSuccess: checkpoint.LastFullSuccess}
+			if full {
+				next.LastFullSuccess = now
+			}
+			if err = s.Store.SaveGarminSync(ctx, all, next); err != nil {
 				return 0, fmt.Errorf("save Garmin activities: %w", err)
 			}
 			return len(all), nil

@@ -29,6 +29,12 @@ type GarminActivity struct {
 	Notes          string          `json:"notes"`
 }
 
+type GarminSyncState struct {
+	ID              int64  `json:"id"`
+	LastSuccess     string `json:"last_success"`
+	LastFullSuccess string `json:"last_full_success"`
+}
+
 type PlannedSession struct {
 	ID     int64  `json:"id"`
 	Date   string `json:"date"`

@@ -13,7 +13,7 @@ type fakeClient struct {
 }
 
 func (f fakeClient) Token(context.Context, string) (string, error) { return "token", nil }
-func (f fakeClient) Activities(_ context.Context, _ string, start, _ int) ([]Activity, error) {
+func (f fakeClient) Activities(_ context.Context, _ string, start, _ int, _, _ string) ([]Activity, error) {
 	if f.fail > 0 && start == f.fail {
 		return nil, errors.New("network failure")
 	}
@@ -21,11 +21,16 @@ func (f fakeClient) Activities(_ context.Context, _ string, start, _ int) ([]Act
 }
 
 type fakeStore struct {
-	items  []Activity
-	called bool
+	items      []Activity
+	called     bool
+	checkpoint SyncCheckpoint
 }
 
-func (f *fakeStore) ImportActivities(_ context.Context, items []Activity) error {
+func (f *fakeStore) GarminSyncState(context.Context) (SyncCheckpoint, error) {
+	return f.checkpoint, nil
+}
+func (f *fakeStore) SaveGarminSync(_ context.Context, items []Activity, checkpoint SyncCheckpoint) error {
+	f.checkpoint = checkpoint
 	f.called = true
 	f.items = items
 	return nil
@@ -52,7 +57,10 @@ func TestSyncSavesCompletePages(t *testing.T) {
 
 type notifyingStore struct{ called chan struct{} }
 
-func (n notifyingStore) ImportActivities(context.Context, []Activity) error {
+func (n notifyingStore) GarminSyncState(context.Context) (SyncCheckpoint, error) {
+	return SyncCheckpoint{}, nil
+}
+func (n notifyingStore) SaveGarminSync(context.Context, []Activity, SyncCheckpoint) error {
 	select {
 	case n.called <- struct{}{}:
 	default:
@@ -99,5 +107,37 @@ func TestSyncStatusReportsFailureWithoutLosingLastSuccess(t *testing.T) {
 	failed := s.Status()
 	if failed.LastOutcome != "failed" || failed.LastSuccess == nil || !failed.LastSuccess.Equal(*success.LastSuccess) || failed.Running {
 		t.Fatalf("failure status: %+v", failed)
+	}
+}
+
+type rangeClient struct{ from, to string }
+
+func (r *rangeClient) Token(context.Context, string) (string, error) { return "token", nil }
+func (r *rangeClient) Activities(_ context.Context, _ string, _, _ int, from, to string) ([]Activity, error) {
+	r.from, r.to = from, to
+	return []Activity{}, nil
+}
+func TestSyncUsesFullThenIncrementalAndFullAgain(t *testing.T) {
+	store := &fakeStore{}
+	client := &rangeClient{}
+	s := Syncer{Client: client, Store: store, Key: "key"}
+	if _, err := s.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if client.from != "" || store.checkpoint.LastFullSuccess.IsZero() {
+		t.Fatalf("first sync should be full: %+v", store.checkpoint)
+	}
+	if _, err := s.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if client.from == "" || client.to == "" {
+		t.Fatal("expected bounded incremental sync")
+	}
+	store.checkpoint.LastFullSuccess = time.Now().Add(-8 * 24 * time.Hour)
+	if _, err := s.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if client.from != "" || client.to != "" {
+		t.Fatal("expected periodic full sync")
 	}
 }

@@ -25,7 +25,7 @@ See [the development plan](docs/plan.md) for the intended direction. Do not comm
 
 ## Garmin (experimental)
 
-Garmin's Personal API requires a key created in Garmin Connect. Set `KINISI_GARMIN_KEY` in the server environment without sharing it in chat or committing it to the repository. When configured, Kinisi attempts a sync on startup and again one hour after each attempt completes. The app must be running for these syncs to occur. The local preview also offers a manual refresh. The integration has been tested with simulated API responses but not yet with a real account; field availability and historical coverage still need verification. Sync failures are retried on the next scheduled attempt, without saving a partial import.
+Garmin's Personal API requires a key created in Garmin Connect. Set `KINISI_GARMIN_KEY` in the server environment without sharing it in chat or committing it to the repository. When configured, Kinisi attempts a sync on startup and again one hour after each attempt completes. The app must be running for these syncs to occur. The local preview also offers a manual refresh. The integration has been tested with simulated API responses but not yet with a real account; field availability and historical coverage still need verification. Sync failures are retried on the next scheduled attempt, without saving a partial import. After the first full import, hourly sync checks a 14-day overlap and performs a full refresh at least weekly to catch older updates.
 
 The personal API is for personal, non-commercial use; see [Garmin's Personal API FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/).
 

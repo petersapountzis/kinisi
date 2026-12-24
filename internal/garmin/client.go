@@ -84,7 +84,7 @@ func (c *Client) Token(ctx context.Context, key string) (string, error) {
 }
 
 // Activities retrieves one page; callers decide pagination and synchronization policy.
-func (c *Client) Activities(ctx context.Context, token string, start, limit int) ([]Activity, error) {
+func (c *Client) Activities(ctx context.Context, token string, start, limit int, from, to string) ([]Activity, error) {
 	if strings.TrimSpace(token) == "" || strings.ContainsAny(token, "\r\n") {
 		return nil, errors.New("missing or invalid Garmin token")
 	}
@@ -92,6 +92,16 @@ func (c *Client) Activities(ctx context.Context, token string, start, limit int)
 		return nil, errors.New("invalid activity page")
 	}
 	params := url.Values{"start": {strconv.Itoa(start)}, "limit": {strconv.Itoa(limit)}}
+	if from != "" || to != "" {
+		if _, err := time.Parse("2006-01-02", from); err != nil {
+			return nil, errors.New("invalid start date")
+		}
+		if _, err := time.Parse("2006-01-02", to); err != nil || to < from {
+			return nil, errors.New("invalid end date")
+		}
+		params.Set("startDate", from)
+		params.Set("endDate", to)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+activitiesPath+"?"+params.Encode(), nil)
 	if err != nil {
 		return nil, err

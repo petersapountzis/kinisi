@@ -18,7 +18,7 @@ func TestPersonalAPI(t *testing.T) {
 			}
 			fmt.Fprint(w, "access-token")
 		case activitiesPath:
-			if r.Header.Get("Authorization") != "Bearer access-token" || r.URL.Query().Get("start") != "0" || r.URL.Query().Get("limit") != "20" {
+			if r.Header.Get("Authorization") != "Bearer access-token" || r.URL.Query().Get("start") != "0" || r.URL.Query().Get("limit") != "20" || r.URL.Query().Get("startDate") != "2026-12-01" || r.URL.Query().Get("endDate") != "2026-12-31" {
 				t.Errorf("unexpected activities request")
 			}
 			fmt.Fprint(w, `[{"activityId":123,"activityName":"Run","activityType":{"typeKey":"running"},"distance":5000,"duration":1800,"averageHR":150,"elevationGain":25}]`)
@@ -32,7 +32,7 @@ func TestPersonalAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	activities, err := c.Activities(context.Background(), token, 0, 20)
+	activities, err := c.Activities(context.Background(), token, 0, 20, "2026-12-01", "2026-12-31")
 	if err != nil || len(activities) != 1 || activities[0].ID != 123 || *activities[0].Distance != 5000 || *activities[0].ElevationGain != 25 {
 		t.Fatalf("activities: %+v %v", activities, err)
 	}
