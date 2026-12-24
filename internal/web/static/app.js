@@ -13,10 +13,60 @@ async function loadWeek() {
  catch(error){status.textContent=error.message;}
 }
 function renderWeek(){days.replaceChildren();for(let i=0;i<7;i++){const date=addDays(week,i);const day=document.createElement('div');day.className='day';day.innerHTML=`<div class="day-name">${date.toLocaleDateString(undefined,{weekday:'short'}).toUpperCase()}</div><div class="day-date">${date.getDate()}</div><div class="day-items"></div>`;const container=$('.day-items',day);for(const workout of workouts.filter(x=>x.date===localDate(date))){const button=document.createElement('button');button.className='workout';button.innerHTML=`${escapeHTML(workout.title)}<small>${workout.sets.length} ${workout.sets.length===1?'set':'sets'}</small>`;button.addEventListener('click',()=>openEditor(workout));container.append(button);}days.append(day);}}
-function addSet(set={}) {set={exercise:'',reps:'',weight:'',unit:'lb',...set};const row=$('#set-template').content.firstElementChild.cloneNode(true);for(const name of ['exercise','reps','weight','unit'])$(`[name=${name}]`,row).value=set[name];$('.remove',row).addEventListener('click',()=>row.remove());$('#sets').append(row);}
-function openEditor(workout=null) {editing=workout;form.reset();$('#sets').replaceChildren();$('#form-error').textContent='';$('#form-title').textContent=workout?'Edit workout':'Log a workout';$('#delete-workout').hidden=!workout;form.elements.title.value=workout?.title||'';form.elements.date.value=workout?.date||localDate(new Date());(workout?.sets||[{}]).forEach(addSet);editor.showModal();}
-$('#new-workout').onclick=()=>openEditor();$('#close-editor').onclick=()=>editor.close();$('#add-set').onclick=()=>addSet();
+function groupSets(sets) {
+ const groups=[];
+ for (const set of sets) {
+  const last=groups[groups.length-1];
+  if (last && last.name===set.exercise) last.sets.push(set);
+  else groups.push({name:set.exercise,sets:[set]});
+ }
+ return groups;
+}
+function addExercise(group=null) {
+ const card=$('#exercise-template').content.firstElementChild.cloneNode(true);
+ const first=group?.sets[0];
+ $('[name=exercise]',card).value=group?.name||'';
+ $('[name=count]',card).value=group ? group.sets.length : 3;
+ for (const field of ['reps','weight','unit']) $(`[name=default-${field}]`,card).value=first?.[field] ?? (field==='unit'?'lb':'');
+ function addRow(set=null) {
+  const row=$('#set-template').content.firstElementChild.cloneNode(true);
+  for(const field of ['reps','weight','unit']) {
+   const input=$(`[name=${field}]`,row), defaultValue=$(`[name=default-${field}]`,card).value;
+   input.value=set?.[field] ?? defaultValue;
+   input.dataset.custom=String(set != null && String(set[field])!==defaultValue);
+   input.addEventListener('input',()=>{input.dataset.custom=String(input.value!==$(`[name=default-${field}]`,card).value)});
+   input.addEventListener('change',()=>{input.dataset.custom=String(input.value!==$(`[name=default-${field}]`,card).value)});
+  }
+  $('.exercise-sets',card).append(row);
+ }
+ function numberRows(){[...card.querySelectorAll('.set-row')].forEach((row,i)=>{$('.set-label',row).textContent=`Set ${i+1}`});}
+ (group?.sets || [null,null,null]).forEach(addRow);numberRows();
+ $('[name=count]',card).addEventListener('change',event=>{
+  const count=Number(event.target.value), rows=[...card.querySelectorAll('.set-row')];
+  if(!Number.isInteger(count)||count<1||count>100)return;
+  if(count<rows.length && !confirm(`Remove ${rows.length-count} set(s) from this exercise?`)){event.target.value=rows.length;return;}
+  rows.slice(count).forEach(row=>row.remove());for(let i=rows.length;i<count;i++)addRow();numberRows();
+ });
+ for(const field of ['reps','weight','unit']) {
+  const input=$(`[name=default-${field}]`,card);
+  const update=()=>{for(const row of card.querySelectorAll('.set-row')){const target=$(`[name=${field}]`,row);if(target.dataset.custom!=='true')target.value=input.value;}};
+  input.addEventListener('input',update);input.addEventListener('change',update);
+ }
+ $('.remove-exercise',card).onclick=()=>{if(confirm('Remove this exercise and its sets?'))card.remove()};
+ $('#exercises').append(card);
+}
+function openEditor(workout=null) {editing=workout;form.reset();$('#exercises').replaceChildren();$('#form-error').textContent='';$('#form-title').textContent=workout?'Edit workout':'Log a workout';$('#delete-workout').hidden=!workout;form.elements.title.value=workout?.title||'';form.elements.date.value=workout?.date||localDate(new Date());if(workout)groupSets(workout.sets).forEach(addExercise);else addExercise();editor.showModal();}
+$('#new-workout').onclick=()=>openEditor();$('#close-editor').onclick=()=>editor.close();$('#add-exercise').onclick=()=>addExercise();
 $('#previous').onclick=()=>{week=addDays(week,-7);loadWeek()};$('#next').onclick=()=>{week=addDays(week,7);loadWeek()};$('#today').onclick=()=>{week=monday(new Date());loadWeek()};
-form.addEventListener('submit',async event=>{event.preventDefault();const rows=[...document.querySelectorAll('.set-row')];if(!rows.length){$('#form-error').textContent='Add at least one set.';return;}const payload={date:form.elements.date.value,title:form.elements.title.value,sets:rows.map(row=>({exercise:$('[name=exercise]',row).value,reps:Number($('[name=reps]',row).value),weight:Number($('[name=weight]',row).value),unit:$('[name=unit]',row).value}))};const button=form.querySelector('[type=submit]');button.disabled=true;$('#form-error').textContent='';try{const response=await fetch(editing?`/api/workouts/${editing.id}`:'/api/workouts',{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!response.ok)throw new Error(await response.text());editor.close();week=monday(new Date(`${payload.date}T12:00:00`));await loadWeek();status.textContent='Workout saved.';}catch(error){$('#form-error').textContent=error.message||'Unable to save workout.';}finally{button.disabled=false;}});
+form.addEventListener('submit',async event=>{
+ event.preventDefault();
+ const cards=[...document.querySelectorAll('.exercise-card')];
+ if(!cards.length){$('#form-error').textContent='Add at least one exercise.';return;}
+ const sets=cards.flatMap(card=>[...card.querySelectorAll('.set-row')].map(row=>({exercise:$('[name=exercise]',card).value,reps:Number($('[name=reps]',row).value),weight:Number($('[name=weight]',row).value),unit:$('[name=unit]',row).value})));
+ if(sets.length>100){$('#form-error').textContent='A workout can contain at most 100 sets.';return;}
+ const payload={date:form.elements.date.value,title:form.elements.title.value,sets};
+ const button=form.querySelector('[type=submit]');button.disabled=true;$('#form-error').textContent='';
+ try{const response=await fetch(editing?`/api/workouts/${editing.id}`:'/api/workouts',{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!response.ok)throw new Error(await response.text());editor.close();week=monday(new Date(`${payload.date}T12:00:00`));await loadWeek();status.textContent='Workout saved.';}catch(error){$('#form-error').textContent=error.message||'Unable to save workout.';}finally{button.disabled=false;}
+});
 $('#delete-workout').onclick=async()=>{if(!editing||!confirm('Delete this workout?'))return;try{const response=await fetch(`/api/workouts/${editing.id}`,{method:'DELETE'});if(!response.ok)throw new Error('Could not delete workout.');editor.close();await loadWeek();status.textContent='Workout deleted.';}catch(error){$('#form-error').textContent=error.message;}};
 loadWeek();
