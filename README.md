@@ -1,6 +1,6 @@
 # Kinisi
 
-A personal training app for strength and running, intended for iPhone and Mac. The first local preview supports creating, editing, deleting and viewing strength sessions by week or month. Garmin sync, planning, accounts and hosting are not implemented yet.
+A personal training app for strength and running, intended for iPhone and Mac. The first local preview supports creating, editing, deleting and viewing strength sessions by week or month. Garmin integration can be configured for automatic sync; real-account compatibility is not yet verified. Planning, accounts and hosting are not implemented yet.
 
 ## Run locally
 
@@ -22,3 +22,9 @@ go test ./...
 ```
 
 See [the development plan](docs/plan.md) for the intended direction. Do not commit database files, Garmin credentials, API keys, or personal health data.
+
+## Garmin (experimental)
+
+Garmin's Personal API requires a key created in Garmin Connect. Set `KINISI_GARMIN_KEY` in the server environment without sharing it in chat or committing it to the repository. When configured, Kinisi attempts a sync on startup and again one hour after each attempt completes. The app must be running for these syncs to occur. The local preview also offers a manual refresh. The integration has been tested with simulated API responses but not yet with a real account; field availability and historical coverage still need verification. Sync failures are retried on the next scheduled attempt, without saving a partial import.
+
+The personal API is for personal, non-commercial use; see [Garmin's Personal API FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/).
