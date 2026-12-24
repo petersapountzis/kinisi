@@ -1,6 +1,6 @@
 # Kinisi
 
-A personal training app for strength and running, intended for iPhone and Mac. This repository currently contains an early local-only interface; it does not yet persist data or connect to Garmin.
+A personal training app for strength and running, intended for iPhone and Mac. The first local preview supports creating, editing, deleting and viewing strength sessions by week. Garmin sync, planning, accounts and hosting are not implemented yet.
 
 ## Run locally
 
@@ -10,14 +10,15 @@ Requires Go 1.23 or newer:
 go run ./cmd/kinisi
 ```
 
-Open http://127.0.0.1:8080.
+Open http://127.0.0.1:8080. The SQLite database is stored in `kinisi.db` by default. Set `KINISI_DB` to use a different path. The server binds to localhost by default; it has **no authentication** and is not ready to expose to a network or the internet.
 
-## Direction
+## SQL queries
 
-- Import runs through Garmin's official Personal API after verifying the available fields and terms.
-- Log strength sessions, sets, reps, weights, and view previous sessions.
-- Plan runs and lifting together in a weekly view.
-- Later: optional food notes and AI-assisted suggestions that can be reviewed and edited.
-- Deploy as a private, hosted web app with authenticated access and durable backups. Do not expose this preview publicly: it has no authentication or data storage.
+The SQL schema and named queries live under `internal/store/db`. Generated Go code is committed. To regenerate after changing SQL, install [sqlc](https://docs.sqlc.dev/) version 1.28.0 and run:
 
-Do not commit Garmin credentials, OpenAI API keys, or personal health data. Hosting and data architecture are not yet selected.
+```sh
+sqlc generate
+go test ./...
+```
+
+See [the development plan](docs/plan.md) for the intended direction. Do not commit database files, Garmin credentials, API keys, or personal health data.
