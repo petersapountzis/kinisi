@@ -1,0 +1,48 @@
+// Package training contains Kinisi's strength-training data and validation.
+package training
+
+import (
+	"errors"
+	"strings"
+	"time"
+)
+
+type Set struct {
+	Exercise string  `json:"exercise"`
+	Reps     int     `json:"reps"`
+	Weight   float64 `json:"weight"`
+	Unit     string  `json:"unit"`
+}
+type Workout struct {
+	ID    int64  `json:"id"`
+	Date  string `json:"date"`
+	Title string `json:"title"`
+	Sets  []Set  `json:"sets"`
+}
+
+func (w *Workout) Validate() error {
+	w.Title = strings.TrimSpace(w.Title)
+	if _, err := time.Parse("2006-01-02", w.Date); err != nil {
+		return errors.New("enter a valid date")
+	}
+	if len(w.Title) == 0 || len(w.Title) > 100 {
+		return errors.New("title must be between 1 and 100 characters")
+	}
+	if len(w.Sets) == 0 || len(w.Sets) > 100 {
+		return errors.New("add between 1 and 100 sets")
+	}
+	for i := range w.Sets {
+		s := &w.Sets[i]
+		s.Exercise = strings.TrimSpace(s.Exercise)
+		if len(s.Exercise) == 0 || len(s.Exercise) > 100 {
+			return errors.New("each set needs an exercise name")
+		}
+		if s.Reps < 1 || s.Reps > 1000 || s.Weight < 0 || s.Weight > 10000 {
+			return errors.New("enter valid reps and weight")
+		}
+		if s.Unit != "lb" && s.Unit != "kg" {
+			return errors.New("choose lb or kg")
+		}
+	}
+	return nil
+}
