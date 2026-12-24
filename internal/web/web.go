@@ -41,7 +41,12 @@ type Syncer interface {
 }
 
 func Handler(store Storage, syncers ...Syncer) http.Handler {
+	return HandlerWithCoach(store, nil, syncers...)
+}
+
+func HandlerWithCoach(store Storage, coach Suggester, syncers ...Syncer) http.Handler {
 	mux := http.NewServeMux()
+	coachRoutes(mux, store, coach)
 	planRoutes(mux, store)
 	foodRoutes(mux, store)
 	mux.HandleFunc("GET /api/workouts", func(w http.ResponseWriter, r *http.Request) {

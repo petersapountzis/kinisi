@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/petersapountzis/kinisi/internal/coach"
 	"github.com/petersapountzis/kinisi/internal/garmin"
 	"github.com/petersapountzis/kinisi/internal/store"
 	"github.com/petersapountzis/kinisi/internal/web"
@@ -43,7 +44,11 @@ func main() {
 			worker.Run(ctx, time.Hour, func(error) { log.Print("Garmin sync failed; will retry automatically") })
 		}()
 	}
-	server := &http.Server{Addr: addr, Handler: web.Handler(db, syncer), ReadHeaderTimeout: 5 * time.Second}
+	var adviser web.Suggester
+	if key := os.Getenv("OPENAI_API_KEY"); key != "" {
+		adviser = coach.NewClient(key, os.Getenv("KINISI_OPENAI_MODEL"))
+	}
+	server := &http.Server{Addr: addr, Handler: web.HandlerWithCoach(db, adviser, syncer), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
