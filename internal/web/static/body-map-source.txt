@@ -1,0 +1,4 @@
+Body diagram path data adapted from Body Muscles 1.0.0 by Ivan Vulović.
+Source: https://github.com/vulovix/body-muscles
+License: Apache-2.0; see body-map-license.txt and body-map-notice.txt.
+Adaptation: extracted SVG path definitions into JSON; rendering and target mapping are Kinisi's own. Diagrams are approximate and do not measure muscle activation.
