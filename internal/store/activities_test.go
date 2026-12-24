@@ -103,3 +103,53 @@ func TestSyncCheckpointIsAtomic(t *testing.T) {
 		t.Fatalf("checkpoint missing: %+v %v", got, err)
 	}
 }
+
+type syncTestClient struct {
+	calls    [][2]string
+	activity garmin.Activity
+}
+
+func (c *syncTestClient) Token(context.Context, string) (string, error) { return "token", nil }
+func (c *syncTestClient) Activities(_ context.Context, _ string, _, _ int, from, to string) ([]garmin.Activity, error) {
+	c.calls = append(c.calls, [2]string{from, to})
+	return []garmin.Activity{c.activity}, nil
+}
+func TestSyncPersistsCheckpointAndNotesAcrossRestart(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "data.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &syncTestClient{activity: garmin.Activity{ID: 42, Name: "Morning run", Type: garmin.ActivityType{Key: "running"}, StartLocal: "2026-12-23 08:00:00"}}
+	syncer := garmin.Syncer{Client: client, Store: db, Key: "test"}
+	if _, err = syncer.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if client.calls[0] != [2]string{} {
+		t.Fatal("first sync must be full")
+	}
+	if err = db.SetActivityNotes(ctx, 42, "Easy effort"); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	client.activity.Name = "Updated run"
+	syncer = garmin.Syncer{Client: client, Store: db, Key: "test"}
+	if _, err = syncer.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if client.calls[1][0] == "" || client.calls[1][1] == "" {
+		t.Fatal("sync after restart must be incremental")
+	}
+	got, err := db.Activities(ctx, "2026-12-23", "2026-12-23")
+	if err != nil || len(got) != 1 || got[0].Name != "Updated run" || got[0].Notes != "Easy effort" {
+		t.Fatalf("synced activities: %+v %v", got, err)
+	}
+}
