@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/petersapountzis/kinisi/internal/garmin"
@@ -25,11 +30,31 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	var syncer web.Syncer
+	var workers sync.WaitGroup
 	if key := os.Getenv("KINISI_GARMIN_KEY"); key != "" {
-		syncer = &garmin.Syncer{Client: garmin.NewClient(), Store: db, Key: key}
+		worker := &garmin.Syncer{Client: garmin.NewClient(), Store: db, Key: key}
+		syncer = worker
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			worker.Run(ctx, time.Hour, func(error) { log.Print("Garmin sync failed; will retry automatically") })
+		}()
 	}
 	server := &http.Server{Addr: addr, Handler: web.Handler(db, syncer), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdownCtx)
+	}()
 	log.Printf("Kinisi listening at http://%s", addr)
-	log.Fatal(server.ListenAndServe())
+	err = server.ListenAndServe()
+	stop()
+	workers.Wait()
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Print(err)
+	}
 }

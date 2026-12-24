@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 type fakeClient struct {
@@ -46,5 +47,33 @@ func TestSyncSavesCompletePages(t *testing.T) {
 	n, err := s.Sync(context.Background())
 	if err != nil || n != 1 || !store.called {
 		t.Fatalf("sync: %d %v", n, err)
+	}
+}
+
+type notifyingStore struct{ called chan struct{} }
+
+func (n notifyingStore) ImportActivities(context.Context, []Activity) error {
+	select {
+	case n.called <- struct{}{}:
+	default:
+	}
+	return nil
+}
+func TestRunSyncsImmediatelyAndStops(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	store := notifyingStore{called: make(chan struct{}, 1)}
+	s := Syncer{Client: fakeClient{}, Store: store, Key: "key"}
+	done := make(chan struct{})
+	go func() { defer close(done); s.Run(ctx, time.Hour, nil) }()
+	select {
+	case <-store.called:
+	case <-time.After(time.Second):
+		t.Fatal("initial sync did not run")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("sync did not stop")
 	}
 }

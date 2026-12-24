@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 )
 
 type ActivityClient interface {
@@ -18,10 +20,15 @@ type Syncer struct {
 	Client ActivityClient
 	Store  ActivityStore
 	Key    string
+	mu     sync.Mutex
 }
 
 // Sync retrieves pages before making any database changes, preventing partial imports.
 func (s *Syncer) Sync(ctx context.Context) (int, error) {
+	if !s.mu.TryLock() {
+		return 0, errors.New("Garmin sync is already running")
+	}
+	defer s.mu.Unlock()
 	if strings.TrimSpace(s.Key) == "" {
 		return 0, errors.New("Garmin key is not configured")
 	}
@@ -58,4 +65,31 @@ func (s *Syncer) Sync(ctx context.Context) (int, error) {
 		}
 	}
 	return 0, errors.New("Garmin sync exceeded its page limit; no data was saved")
+}
+
+// Run periodically synchronizes until ctx is canceled. Failures never stop future attempts.
+func (s *Syncer) Run(ctx context.Context, interval time.Duration, report func(error)) {
+	if interval <= 0 {
+		return
+	}
+	for {
+		syncCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		_, err := s.Sync(syncCtx)
+		cancel()
+		if err != nil && ctx.Err() == nil && report != nil {
+			report(err)
+		}
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			return
+		case <-timer.C:
+		}
+	}
 }
