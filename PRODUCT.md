@@ -22,7 +22,7 @@ The user typically lifts three or four times and runs three times per week. Gene
 
 - Prioritize a Home Screen-friendly iPhone experience; App Store distribution is not required.
 - Show a weekly view and enable review of past months.
-- Import Garmin runs and show available key statistics; allow additional user-entered context about a run.
+- Import Garmin runs and prioritize pace, distance, time, heart rate and elevation when available; allow additional user-entered context about a run. Default to miles and pounds.
 - Link a lift logged in Kinisi to the corresponding Garmin activity where possible. Matching behavior and available Garmin fields need verification.
 - Record exercises with sets, reps and weight, supporting shared defaults and individual set values.
 - Food tracking is occasional and optional. Future workout and race suggestions must be reviewable and editable.
