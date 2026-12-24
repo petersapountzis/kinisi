@@ -18,15 +18,12 @@ import (
 )
 
 func main() {
-	addr := os.Getenv("KINISI_ADDR")
-	if addr == "" {
-		addr = "127.0.0.1:8080"
+	cfg, err := readConfig(".env")
+	if err != nil {
+		log.Fatal(err)
 	}
-	dbPath := os.Getenv("KINISI_DB")
-	if dbPath == "" {
-		dbPath = "kinisi.db"
-	}
-	db, err := store.Open(dbPath)
+	addr := cfg.addr
+	db, err := store.Open(cfg.dbPath)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -35,7 +32,7 @@ func main() {
 	defer stop()
 	var syncer web.Syncer
 	var workers sync.WaitGroup
-	if key := os.Getenv("KINISI_GARMIN_KEY"); key != "" {
+	if key := cfg.garminKey; key != "" {
 		worker := &garmin.Syncer{Client: garmin.NewClient(), Store: db, Key: key}
 		syncer = worker
 		workers.Add(1)
@@ -45,8 +42,8 @@ func main() {
 		}()
 	}
 	var adviser web.Suggester
-	if key := os.Getenv("OPENAI_API_KEY"); key != "" {
-		adviser = coach.NewClient(key, os.Getenv("KINISI_OPENAI_MODEL"))
+	if key := cfg.openAIKey; key != "" {
+		adviser = coach.NewClient(key, cfg.openAIModel)
 	}
 	server := &http.Server{Addr: addr, Handler: web.HandlerWithCoach(db, adviser, syncer), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
