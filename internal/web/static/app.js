@@ -27,7 +27,7 @@ async function loadActivityCalendar(sequence){
  }catch{if(sequence===requestSequence)message.textContent='Could not load activity history.';}
 }
 function renderDays(start,end,requestedView){
- window.KinisiReact.renderWeek({start,end,view:requestedView,workouts,activities,plans,onWorkout:openEditor,onActivity:openActivity,onPlan:openPlan,activitySummary,duration});
+ window.KinisiReact.renderWeek({start,end,view:requestedView,workouts,activities,plans,onWorkout:openEditor,onActivity:openActivity,onPlan:openPlan,activitySummary,duration,isComplete:kinisiDashboard.isComplete});
 }
 let coachContextLoaded=false;
 async function showCoach(){view='coach';$('#training-actions').hidden=true;++requestSequence;$('.training').hidden=true;$('#food-view').hidden=true;$('#coach-view').hidden=false;for(const id of ['#view-week','#view-month','#view-food'])$(id).removeAttribute('aria-current');$('#view-coach').setAttribute('aria-current','page');try{const response=await fetch('/api/coach/status');if(!response.ok)throw new Error();const result=await response.json();$('#coach-status').textContent=result.configured?'':'OpenAI is not configured. Set an API key to use suggestions.';$('#coach-form button[type=submit]').disabled=!result.configured;}catch{$('#coach-status').textContent='Could not check OpenAI configuration.';$('#coach-form button[type=submit]').disabled=true;}if(!coachContextLoaded)await refreshCoachContext(false);}
@@ -98,7 +98,7 @@ function makeBodyMap(items,viewName,active){const figure=document.createElement(
 async function renderMuscleTargets(sequence,periodWorkouts){
  const list=$('#muscle-list'),maps=$('#body-maps'),message=$('#muscle-status');list.replaceChildren();maps.replaceChildren();$('#muscle-note').textContent='';message.textContent='Loading muscle targets…';
  try{const library=await getCatalog();if(sequence!==requestSequence)return;const byID=new Map(library.exercises.map(e=>[e.id,e])),muscleNames=new Map(library.muscles.map(m=>[m.id,m.name]));const counts=new Map(),active=new Set();let unclassified=0,total=0;
-  for(const workout of periodWorkouts)for(const set of workout.sets){total++;const exercise=set.exercise_id?byID.get(set.exercise_id):null;if(!exercise){unclassified++;continue;}const unique=new Set();for(const muscle of exercise.muscles){if(muscle.role!=='primary'||unique.has(muscle.id))continue;unique.add(muscle.id);const key=muscle.id;const prior=counts.get(key)||{name:muscle.name,group:muscle.group,count:0};prior.count++;counts.set(key,prior);for(const prefix of mapTargets[key]||[])active.add(prefix);}if(!unique.size)unclassified++;}
+  for(const workout of periodWorkouts)for(const set of workout.sets){if(!kinisiDashboard.isComplete(set))continue;total++;const exercise=set.exercise_id?byID.get(set.exercise_id):null;if(!exercise){unclassified++;continue;}const unique=new Set();for(const muscle of exercise.muscles){if(muscle.role!=='primary'||unique.has(muscle.id))continue;unique.add(muscle.id);const key=muscle.id;const prior=counts.get(key)||{name:muscle.name,group:muscle.group,count:0};prior.count++;counts.set(key,prior);for(const prefix of mapTargets[key]||[])active.add(prefix);}if(!unique.size)unclassified++;}
   if(!counts.size){message.textContent=total?'No catalog muscle targets for these sets. Custom and older exercises are not classified.':'No strength sets logged for this period.';return;}
   message.textContent=unclassified?`${unclassified} ${unclassified===1?'set has':'sets have'} no muscle targets.`:'';$('#muscle-note').textContent=[...counts.keys()].some(key=>!mapTargets[key])?'Some listed targets are not shown on the diagram.':'';
   const grouped=new Map();for(const item of counts.values()){const group=muscleNames.get(item.group)||item.group;if(!grouped.has(group))grouped.set(group,[]);grouped.get(group).push(item);}for(const [group,items] of [...grouped].sort((a,b)=>a[0].localeCompare(b[0]))){const block=document.createElement('section');block.className='muscle-group';const heading=document.createElement('h3');heading.textContent=group;block.append(heading);for(const item of items.sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name))){const line=document.createElement('p');const name=document.createElement('strong');name.textContent=item.name;line.append(name,document.createTextNode(` · ${item.count} ${item.count===1?'set':'sets'}`));block.append(line);}list.append(block);}
@@ -124,16 +124,17 @@ function addExercise(group=null) {
   const row=$('#set-template').content.firstElementChild.cloneNode(true);
   for(const field of ['reps','weight','unit']) {
    const input=$(`[name=${field}]`,row), defaultValue=$(`[name=default-${field}]`,card).value;
-   input.value=set?.[field] ?? defaultValue;
-   input.dataset.custom=String(group != null || (set != null && String(set[field])!==defaultValue));
+   input.value=set ? (set[field] ?? (field==='unit'?'lb':'')) : defaultValue;
+   input.dataset.custom=String((set?.completed===true) || (set != null && String(set[field]??'')!==defaultValue));
    const changed=()=>{const defaults=$(`[name=default-${field}]`,card);if(row===card.querySelector('.set-row')){defaults.value=input.value;input.dataset.custom='false';for(const other of card.querySelectorAll('.set-row')){const target=$(`[name=${field}]`,other);if(other!==row&&target.dataset.custom!=='true')target.value=input.value;}}else input.dataset.custom=String(input.value!==defaults.value);};
    input.addEventListener('input',changed);
    input.addEventListener('change',changed);
   }
+  const done=$('[name=completed]',row);done.checked=set?.completed===true;const syncRequired=()=>{for(const field of ['reps','weight'])$(`[name=${field}]`,row).required=done.checked};done.addEventListener('change',syncRequired);syncRequired();
   $('.remove-set',row).addEventListener('click',()=>{if(card.querySelectorAll('.set-row').length===1){alert('An exercise needs at least one set. Remove the exercise if needed.');return;}row.remove();numberRows();});
   $('.exercise-sets',card).append(row);
  }
- function numberRows(){[...card.querySelectorAll('.set-row')].forEach((row,i)=>{const label=`Set ${i+1}`;$('.set-label',row).textContent=label;for(const field of ['reps','weight','unit'])$(`[name=${field}]`,row).setAttribute('aria-label',`${label} ${field}`);$('.remove-set',row).setAttribute('aria-label',`Remove ${label.toLowerCase()}`);});}
+ function numberRows(){[...card.querySelectorAll('.set-row')].forEach((row,i)=>{const label=`Set ${i+1}`;$('.set-label',row).textContent=label;for(const field of ['reps','weight','unit'])$(`[name=${field}]`,row).setAttribute('aria-label',`${label} ${field}`);$('.remove-set',row).setAttribute('aria-label',`Remove ${label.toLowerCase()}`);$('[name=completed]',row).setAttribute('aria-label',`${label} done`);});}
  (group?.sets || [null,null,null]).forEach(addRow);numberRows();
  $('.add-set',card).addEventListener('click',()=>{const rows=card.querySelectorAll('.set-row');if(rows.length>=100)return;const last=rows[rows.length-1];addRow(last?Object.fromEntries(['reps','weight','unit'].map(field=>[field,$(`[name=${field}]`,last).value])):null);numberRows();});
  $('.apply-all',card).onclick=()=>{for(const field of ['reps','weight','unit']){const value=$(`[name=default-${field}]`,card).value;if(value==='')continue;for(const row of card.querySelectorAll('.set-row')){const target=$(`[name=${field}]`,row);target.value=value;target.dataset.custom='false';}}};
@@ -157,7 +158,7 @@ $('#view-week').onclick=()=>showTraining('week');$('#view-month').onclick=()=>sh
 form.addEventListener('submit',async event=>{
  event.preventDefault();
  const cards=[...document.querySelectorAll('.exercise-card')];
- const sets=cards.flatMap(card=>[...card.querySelectorAll('.set-row')].map(row=>({exercise:$('[name=exercise]',card).value,exercise_id:$('[name=exercise_id]',card).value||null,reps:Number($('[name=reps]',row).value),weight:Number($('[name=weight]',row).value),unit:$('[name=unit]',row).value})));
+ const sets=cards.flatMap(card=>[...card.querySelectorAll('.set-row')].map(row=>({exercise:$('[name=exercise]',card).value,exercise_id:$('[name=exercise_id]',card).value||null,reps:$('[name=reps]',row).value===''?null:Number($('[name=reps]',row).value),weight:$('[name=weight]',row).value===''?null:Number($('[name=weight]',row).value),unit:$('[name=unit]',row).value,completed:$('[name=completed]',row).checked})));
  if(sets.length>100){$('#form-error').textContent='A workout can contain at most 100 sets.';return;}
  const payload={date:form.elements.date.value,title:form.elements.title.value,garmin_activity_id:form.elements.garmin_activity_id.value?Number(form.elements.garmin_activity_id.value):null,sets};
  if(form.elements.garmin_activity_id.disabled){$('#form-error').textContent='Wait for Garmin activities to load.';return;}

@@ -7,6 +7,14 @@ test('totals use actual Garmin fields and convert kg to pounds',()=>{
  assert.equal(totals([],[]).seconds,null);assert.equal(totals([],[]).meters,null);
 });
 test('calendar excludes empty workouts and deduplicates linked Garmin activity',()=>{
- const counts=activityDays([{date:'2026-12-01',sets:[{}],garmin_activity_id:1},{date:'2026-12-02',sets:[]}],[{activityId:1,startTimeLocal:'2026-12-01 10:00:00'},{activityId:2,startTimeLocal:'2026-12-02 10:00:00'}]);
+ const counts=activityDays([{date:'2026-12-01',sets:[{reps:5,weight:50}],garmin_activity_id:1},{date:'2026-12-02',sets:[]}],[{activityId:1,startTimeLocal:'2026-12-01 10:00:00'},{activityId:2,startTimeLocal:'2026-12-02 10:00:00'}]);
  assert.equal(counts.get('2026-12-01'),1);assert.equal(counts.get('2026-12-02'),1);
+});
+
+test('prepared and partial sets do not count as completed work',()=>{
+ const w=[{date:'2026-12-01',sets:[{reps:null,weight:null,unit:'lb'},{reps:8,weight:null,unit:'lb'},{reps:8,weight:0,unit:'lb'}]}];
+ assert.equal(totals(w,[]).sets,1);assert.equal(totals(w,[]).volume,0);
+ assert.equal(activityDays([{date:'2026-12-01',sets:[{reps:8,weight:null}]}],[]).size,0);
+ assert.equal(totals([{sets:[{reps:8,weight:50,unit:'lb',completed:false}]}],[]).sets,0);
+ assert.equal(activityDays([{date:'2026-12-01',sets:[{reps:8,weight:50,completed:false}]}],[]).size,0);
 });

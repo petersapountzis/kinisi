@@ -37,6 +37,7 @@ function Week({
   onPlan,
   activitySummary,
   duration,
+  isComplete,
 }) {
   const linked = new Set(
     workouts.map((w) => w.garmin_activity_id).filter(Boolean),
@@ -93,9 +94,12 @@ function Week({
             const activity = activities.find(
               (a) => a.activityId === workout.garmin_activity_id,
             );
+            const completed = workout.sets.filter(isComplete).length;
             const summary = [
               workout.sets.length
-                ? `Strength · ${workout.sets.length} ${workout.sets.length === 1 ? "set" : "sets"}`
+                ? completed === workout.sets.length
+                  ? `Strength · ${completed} ${completed === 1 ? "set" : "sets"}`
+                  : `Strength · ${completed}/${workout.sets.length} sets`
                 : "Workout · no sets yet",
               activity ? duration(activity) : null,
               activity?.averageHR != null

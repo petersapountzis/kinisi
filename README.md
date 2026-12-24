@@ -53,6 +53,10 @@ Set `OPENAI_API_KEY` in the server environment to enable the Ideas screen. The d
 
 Before each request, review and edit the displayed question and training context and explicitly check the consent box. The preview includes the past 14 days of lift sets and Garmin activity summaries, plus the next seven days of plans. Food entries and activity and plan notes are excluded unless you add them yourself. The suggestion is an editable draft and does not modify plans or workouts. Requests set `store: false`; OpenAI's default abuse-monitoring retention can still apply. No live API request has been verified yet.
 
+## Strength workouts
+
+Save exercises and optional target reps and weights before training. Mark each set **Done** when you complete it; only completed sets count toward lifting volume, muscle targets and activity days. Previously logged sets stay completed after the database migration. Enter zero weight for bodyweight movements.
+
 ## Exercise catalog and muscle targets
 
 Search exercises by name or muscle and filter by category when logging a lift; custom names remain available. The week and month views summarize the primary muscle targets of catalog-linked sets. Diagrams approximate the listed targets, not muscle activation, and may omit some targets. Custom and older sets without a catalog selection are not classified. A set may count toward more than one muscle.
