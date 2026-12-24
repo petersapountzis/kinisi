@@ -81,10 +81,12 @@ func (s *Store) List(ctx context.Context, from, to string) ([]training.Workout, 
 	var last int64
 	for _, row := range rows {
 		if len(out) == 0 || row.ID != last {
-			out = append(out, training.Workout{ID: row.ID, Date: row.Date, Title: row.Title, GarminActivityID: optionalID(row.GarminActivityID)})
+			out = append(out, training.Workout{ID: row.ID, Date: row.Date, Title: row.Title, GarminActivityID: optionalID(row.GarminActivityID), Sets: []training.Set{}})
 			last = row.ID
 		}
-		out[len(out)-1].Sets = append(out[len(out)-1].Sets, training.Set{Exercise: row.Exercise, ExerciseID: optionalString(row.ExerciseID), Reps: int(row.Reps), Weight: row.Weight, Unit: row.Unit})
+		if row.Exercise.Valid {
+			out[len(out)-1].Sets = append(out[len(out)-1].Sets, training.Set{Exercise: row.Exercise.String, ExerciseID: optionalString(row.ExerciseID), Reps: int(row.Reps.Int64), Weight: row.Weight.Float64, Unit: row.Unit.String})
+		}
 	}
 	return out, nil
 }

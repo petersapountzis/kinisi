@@ -70,7 +70,7 @@ func (q *Queries) DeleteWorkoutSets(ctx context.Context, workoutID int64) error 
 
 const listWorkoutSets = `-- name: ListWorkoutSets :many
 SELECT w.id, w.date, w.title, w.garmin_activity_id, s.exercise, s.exercise_id, s.reps, s.weight, s.unit
-FROM workouts w JOIN sets s ON s.workout_id = w.id
+FROM workouts w LEFT JOIN sets s ON s.workout_id = w.id
 WHERE w.date >= ? AND w.date <= ?
 ORDER BY w.date, w.id, s.position
 `
@@ -81,15 +81,15 @@ type ListWorkoutSetsParams struct {
 }
 
 type ListWorkoutSetsRow struct {
-	ID               int64          `json:"id"`
-	Date             string         `json:"date"`
-	Title            string         `json:"title"`
-	GarminActivityID sql.NullInt64  `json:"garmin_activity_id"`
-	Exercise         string         `json:"exercise"`
-	ExerciseID       sql.NullString `json:"exercise_id"`
-	Reps             int64          `json:"reps"`
-	Weight           float64        `json:"weight"`
-	Unit             string         `json:"unit"`
+	ID               int64           `json:"id"`
+	Date             string          `json:"date"`
+	Title            string          `json:"title"`
+	GarminActivityID sql.NullInt64   `json:"garmin_activity_id"`
+	Exercise         sql.NullString  `json:"exercise"`
+	ExerciseID       sql.NullString  `json:"exercise_id"`
+	Reps             sql.NullInt64   `json:"reps"`
+	Weight           sql.NullFloat64 `json:"weight"`
+	Unit             sql.NullString  `json:"unit"`
 }
 
 func (q *Queries) ListWorkoutSets(ctx context.Context, arg ListWorkoutSetsParams) ([]ListWorkoutSetsRow, error) {

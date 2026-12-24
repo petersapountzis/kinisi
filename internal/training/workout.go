@@ -35,8 +35,8 @@ func (w *Workout) Validate() error {
 	if len(w.Title) == 0 || len(w.Title) > 100 {
 		return errors.New("title must be between 1 and 100 characters")
 	}
-	if len(w.Sets) == 0 || len(w.Sets) > 100 {
-		return errors.New("add between 1 and 100 sets")
+	if len(w.Sets) > 100 {
+		return errors.New("a workout can have at most 100 sets")
 	}
 	for i := range w.Sets {
 		s := &w.Sets[i]

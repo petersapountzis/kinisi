@@ -15,6 +15,6 @@ INSERT INTO sets (workout_id, position, exercise, reps, weight, unit, exercise_i
 
 -- name: ListWorkoutSets :many
 SELECT w.id, w.date, w.title, w.garmin_activity_id, s.exercise, s.exercise_id, s.reps, s.weight, s.unit
-FROM workouts w JOIN sets s ON s.workout_id = w.id
+FROM workouts w LEFT JOIN sets s ON s.workout_id = w.id
 WHERE w.date >= ? AND w.date <= ?
 ORDER BY w.date, w.id, s.position;

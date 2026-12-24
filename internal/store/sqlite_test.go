@@ -101,3 +101,28 @@ func TestExerciseIDsAndCustomNames(t *testing.T) {
 		t.Fatal("unknown exercise ID accepted")
 	}
 }
+
+func TestEmptyWorkoutCanBeSavedAndUpdated(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(filepath.Join(t.TempDir(), "draft.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	workout := training.Workout{Date: "2026-12-24", Title: "Upper"}
+	if err := db.Save(ctx, &workout); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.List(ctx, workout.Date, workout.Date)
+	if err != nil || len(got) != 1 || got[0].Sets == nil || len(got[0].Sets) != 0 {
+		t.Fatalf("empty workout: %+v, %v", got, err)
+	}
+	workout.Sets = []training.Set{{Exercise: "Bench", Reps: 8, Weight: 50, Unit: "lb"}}
+	if err := db.Save(ctx, &workout); err != nil {
+		t.Fatal(err)
+	}
+	got, err = db.List(ctx, workout.Date, workout.Date)
+	if err != nil || len(got) != 1 || len(got[0].Sets) != 1 || got[0].Sets[0].Exercise != "Bench" {
+		t.Fatalf("updated workout: %+v, %v", got, err)
+	}
+}
