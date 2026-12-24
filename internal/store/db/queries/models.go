@@ -4,6 +4,24 @@
 
 package queries
 
+import (
+	"database/sql"
+)
+
+type GarminActivity struct {
+	ID             int64           `json:"id"`
+	Name           string          `json:"name"`
+	ActivityType   string          `json:"activity_type"`
+	StartedLocal   string          `json:"started_local"`
+	StartedGmt     string          `json:"started_gmt"`
+	DistanceM      sql.NullFloat64 `json:"distance_m"`
+	DurationS      sql.NullFloat64 `json:"duration_s"`
+	AverageHr      sql.NullFloat64 `json:"average_hr"`
+	MaxHr          sql.NullFloat64 `json:"max_hr"`
+	ElevationGainM sql.NullFloat64 `json:"elevation_gain_m"`
+	Notes          string          `json:"notes"`
+}
+
 type Set struct {
 	ID        int64   `json:"id"`
 	WorkoutID int64   `json:"workout_id"`

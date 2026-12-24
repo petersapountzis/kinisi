@@ -74,7 +74,7 @@ func TestMigrateExistingDatabase(t *testing.T) {
 		t.Fatalf("legacy data: %+v %v", got, err)
 	}
 	var version int
-	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 1 {
+	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 2 {
 		t.Fatalf("migration version: %d %v", version, err)
 	}
 }

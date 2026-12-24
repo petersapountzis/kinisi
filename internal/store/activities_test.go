@@ -1,0 +1,50 @@
+package store
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	"github.com/petersapountzis/kinisi/internal/garmin"
+)
+
+func TestActivityImportPreservesNotes(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "kinisi.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	distance := 5000.0
+	a := garmin.Activity{ID: 1, Name: "Morning run", Type: garmin.ActivityType{Key: "running"}, StartLocal: "2026-12-23 08:30:00", Distance: &distance}
+	if err = db.ImportActivities(ctx, []garmin.Activity{a}); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.SetActivityNotes(ctx, 1, "Felt good"); err != nil {
+		t.Fatal(err)
+	}
+	a.Name = "Easy run"
+	if err = db.ImportActivities(ctx, []garmin.Activity{a}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.Activities(ctx, "2026-12-23", "2026-12-23")
+	if err != nil || len(got) != 1 || got[0].Name != "Easy run" || got[0].Notes != "Felt good" || *got[0].Distance != 5000 {
+		t.Fatalf("activities: %+v %v", got, err)
+	}
+}
+func TestActivityBatchRollback(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "kinisi.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	err = db.ImportActivities(ctx, []garmin.Activity{{ID: 1, StartLocal: "2026-12-23"}, {ID: 2, StartLocal: "bad"}})
+	if err == nil {
+		t.Fatal("expected invalid date")
+	}
+	got, err := db.Activities(ctx, "2026-12-01", "2026-12-31")
+	if err != nil || len(got) != 0 {
+		t.Fatalf("partial import: %+v %v", got, err)
+	}
+}
