@@ -63,7 +63,7 @@ func TestLinkGarminActivity(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := a.ID
-	workout := training.Workout{Date: "2026-12-23", Title: "Strength", GarminActivityID: &id, Sets: []training.Set{{Exercise: "Squat", Reps: 5, Weight: 100, Unit: "lb"}}}
+	workout := training.Workout{Date: "2026-12-23", Title: "Strength", GarminActivityID: &id, Sets: []training.Set{{Exercise: "Squat", Reps: ptr(5), Weight: ptr(float64(100)), Unit: "lb"}}}
 	if err = db.Save(ctx, &workout); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestAutomaticStrengthLink(t *testing.T) {
 			}
 			defer db.Close()
 			a := garmin.Activity{ID: 27, StartLocal: "2026-12-23 08:00:00", Type: garmin.ActivityType{Key: "strength_training"}}
-			w := training.Workout{Date: "2026-12-23", Title: "Upper", Sets: []training.Set{{Exercise: "Bench", Reps: 8, Weight: 100, Unit: "lb"}}}
+			w := training.Workout{Date: "2026-12-23", Title: "Upper", Sets: []training.Set{{Exercise: "Bench", Reps: ptr(8), Weight: ptr(float64(100)), Unit: "lb"}}}
 			if order == "workout-first" {
 				if err = db.Save(ctx, &w); err != nil {
 					t.Fatal(err)

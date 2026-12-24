@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/petersapountzis/kinisi/internal/training"
 )
 
 type Suggester interface {
@@ -50,7 +52,15 @@ func coachRoutes(mux *http.ServeMux, db Storage, client Suggester) {
 		}
 		liftData := make([]lift, 0, len(lifts))
 		for _, v := range lifts {
-			liftData = append(liftData, lift{v.Date, v.Title, v.Sets})
+			completed := make([]training.Set, 0, len(v.Sets))
+			for _, set := range v.Sets {
+				if set.Completed != nil && *set.Completed && set.Reps != nil && set.Weight != nil {
+					completed = append(completed, set)
+				}
+			}
+			if len(completed) > 0 {
+				liftData = append(liftData, lift{v.Date, v.Title, completed})
+			}
 		}
 		type activity struct {
 			Date       string   `json:"date"`

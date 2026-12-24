@@ -10,11 +10,12 @@ import (
 )
 
 type Set struct {
-	Exercise   string  `json:"exercise"`
-	ExerciseID *string `json:"exercise_id,omitempty"`
-	Reps       int     `json:"reps"`
-	Weight     float64 `json:"weight"`
-	Unit       string  `json:"unit"`
+	Exercise   string   `json:"exercise"`
+	ExerciseID *string  `json:"exercise_id,omitempty"`
+	Reps       *int     `json:"reps"`
+	Weight     *float64 `json:"weight"`
+	Unit       string   `json:"unit"`
+	Completed  *bool    `json:"completed,omitempty"`
 }
 type Workout struct {
 	ID               int64  `json:"id"`
@@ -55,8 +56,15 @@ func (w *Workout) Validate() error {
 		if len(s.Exercise) == 0 || len(s.Exercise) > 100 {
 			return errors.New("each set needs an exercise name")
 		}
-		if s.Reps < 1 || s.Reps > 1000 || s.Weight < 0 || s.Weight > 10000 {
+		if (s.Reps != nil && (*s.Reps < 1 || *s.Reps > 1000)) || (s.Weight != nil && (*s.Weight < 0 || *s.Weight > 10000)) {
 			return errors.New("enter valid reps and weight")
+		}
+		if s.Completed == nil {
+			completed := s.Reps != nil && s.Weight != nil
+			s.Completed = &completed
+		}
+		if *s.Completed && (s.Reps == nil || s.Weight == nil) {
+			return errors.New("completed sets need reps and weight")
 		}
 		if s.Unit != "lb" && s.Unit != "kg" {
 			return errors.New("choose lb or kg")

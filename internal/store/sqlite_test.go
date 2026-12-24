@@ -17,7 +17,7 @@ func TestWorkoutPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := training.Workout{Date: "2026-12-23", Title: "Upper", Sets: []training.Set{{Exercise: "Bench", Reps: 5, Weight: 135, Unit: "lb"}, {Exercise: "Bench", Reps: 6, Weight: 60, Unit: "kg"}}}
+	w := training.Workout{Date: "2026-12-23", Title: "Upper", Sets: []training.Set{{Exercise: "Bench", Reps: ptr(5), Weight: ptr(float64(135)), Unit: "lb"}, {Exercise: "Bench", Reps: ptr(6), Weight: ptr(float64(60)), Unit: "kg"}}}
 	if err = db.Save(ctx, &w); err != nil {
 		t.Fatal(err)
 	}
@@ -70,11 +70,11 @@ func TestMigrateExistingDatabase(t *testing.T) {
 	}
 	defer db.Close()
 	got, err := db.List(context.Background(), "2026-12-01", "2026-12-31")
-	if err != nil || len(got) != 1 || got[0].Title != "Existing" || len(got[0].Sets) != 1 {
+	if err != nil || len(got) != 1 || got[0].Title != "Existing" || len(got[0].Sets) != 1 || got[0].Sets[0].Completed == nil || !*got[0].Sets[0].Completed {
 		t.Fatalf("legacy data: %+v %v", got, err)
 	}
 	var version int
-	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 8 {
+	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 9 {
 		t.Fatalf("migration version: %d %v", version, err)
 	}
 }
@@ -87,7 +87,7 @@ func TestExerciseIDsAndCustomNames(t *testing.T) {
 	}
 	defer db.Close()
 	id := "1000"
-	w := training.Workout{Date: "2026-12-23", Title: "Upper", Sets: []training.Set{{Exercise: "wrong name", ExerciseID: &id, Reps: 8, Weight: 0, Unit: "lb"}, {Exercise: "My custom movement", Reps: 8, Weight: 10, Unit: "lb"}}}
+	w := training.Workout{Date: "2026-12-23", Title: "Upper", Sets: []training.Set{{Exercise: "wrong name", ExerciseID: &id, Reps: ptr(8), Weight: ptr(float64(0)), Unit: "lb"}, {Exercise: "My custom movement", Reps: ptr(8), Weight: ptr(float64(10)), Unit: "lb"}}}
 	if err = db.Save(ctx, &w); err != nil {
 		t.Fatal(err)
 	}
@@ -117,12 +117,62 @@ func TestEmptyWorkoutCanBeSavedAndUpdated(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].Sets == nil || len(got[0].Sets) != 0 {
 		t.Fatalf("empty workout: %+v, %v", got, err)
 	}
-	workout.Sets = []training.Set{{Exercise: "Bench", Reps: 8, Weight: 50, Unit: "lb"}}
+	workout.Sets = []training.Set{{Exercise: "Bench", Reps: ptr(8), Weight: ptr(float64(50)), Unit: "lb"}}
 	if err := db.Save(ctx, &workout); err != nil {
 		t.Fatal(err)
 	}
 	got, err = db.List(ctx, workout.Date, workout.Date)
 	if err != nil || len(got) != 1 || len(got[0].Sets) != 1 || got[0].Sets[0].Exercise != "Bench" {
 		t.Fatalf("updated workout: %+v, %v", got, err)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestPreparedAndCompletedSetsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(filepath.Join(t.TempDir(), "prepared.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	w := training.Workout{Date: "2026-12-24", Title: "Upper", Sets: []training.Set{
+		{Exercise: "Bench", Unit: "lb"},
+		{Exercise: "Bench", Reps: ptr(8), Weight: ptr(float64(50)), Unit: "lb", Completed: ptr(false)},
+		{Exercise: "Bench", Reps: ptr(8), Weight: ptr(float64(0)), Unit: "lb"},
+	}}
+	if err = db.Save(ctx, &w); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.List(ctx, w.Date, w.Date)
+	if err != nil || len(got) != 1 || len(got[0].Sets) != 3 {
+		t.Fatalf("round trip: %+v %v", got, err)
+	}
+	sets := got[0].Sets
+	if sets[0].Reps != nil || sets[0].Weight != nil || sets[1].Reps == nil || *sets[1].Reps != 8 || sets[1].Weight == nil || *sets[1].Weight != 50 || sets[1].Completed == nil || *sets[1].Completed || sets[2].Weight == nil || *sets[2].Weight != 0 {
+		t.Fatalf("values: %+v", sets)
+	}
+	sets[0].Reps = ptr(10)
+	sets[0].Weight = ptr(float64(50))
+	got[0].Sets = sets
+	if err = db.Save(ctx, &got[0]); err != nil {
+		t.Fatal(err)
+	}
+	again, err := db.List(ctx, w.Date, w.Date)
+	if err != nil || *again[0].Sets[0].Weight != 50 || again[0].Sets[1].Weight == nil || *again[0].Sets[1].Weight != 50 || *again[0].Sets[1].Completed {
+		t.Fatalf("update: %+v %v", again, err)
+	}
+}
+
+func TestCompletedSetRequiresBothValues(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(filepath.Join(t.TempDir(), "invalid.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	workout := training.Workout{Date: "2026-12-24", Title: "Upper", Sets: []training.Set{{Exercise: "Bench", Reps: ptr(8), Unit: "lb", Completed: ptr(true)}}}
+	if err = db.Save(ctx, &workout); err == nil {
+		t.Fatal("expected completed set without weight to be rejected")
 	}
 }
