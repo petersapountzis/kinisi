@@ -8,6 +8,13 @@ import (
 	"database/sql"
 )
 
+type FoodEntry struct {
+	ID          int64           `json:"id"`
+	Date        string          `json:"date"`
+	Description string          `json:"description"`
+	ProteinG    sql.NullFloat64 `json:"protein_g"`
+}
+
 type GarminActivity struct {
 	ID             int64           `json:"id"`
 	Name           string          `json:"name"`
