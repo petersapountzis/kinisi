@@ -5,3 +5,5 @@
 .garmin-link{margin-top:18px}
 
 .linked-detail{border:0;background:transparent;color:#28695e;padding:5px 0;font-size:.78rem;text-decoration:underline;text-underline-offset:3px}
+
+.header-actions{display:flex;align-items:center;gap:12px}.plan-add{border:1px solid #92b7ac;color:#f3faf7;background:transparent;border-radius:18px;padding:8px 15px;font-weight:650}.planned-session{display:block;width:100%;text-align:left;border:1px solid #bed6cf;background:#eef6f1;border-radius:8px;color:#234c42;padding:9px 10px;margin:4px 0 8px;font-weight:650;font-size:.9rem}.planned-session small{display:block;color:#567c70;font-weight:500;font-size:.75rem;margin-top:4px}#plan-error{color:#a33}#plan-error:empty{display:none}
