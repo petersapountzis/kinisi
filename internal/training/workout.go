@@ -14,14 +14,18 @@ type Set struct {
 	Unit     string  `json:"unit"`
 }
 type Workout struct {
-	ID    int64  `json:"id"`
-	Date  string `json:"date"`
-	Title string `json:"title"`
-	Sets  []Set  `json:"sets"`
+	ID               int64  `json:"id"`
+	Date             string `json:"date"`
+	Title            string `json:"title"`
+	GarminActivityID *int64 `json:"garmin_activity_id"`
+	Sets             []Set  `json:"sets"`
 }
 
 func (w *Workout) Validate() error {
 	w.Title = strings.TrimSpace(w.Title)
+	if w.GarminActivityID != nil && *w.GarminActivityID <= 0 {
+		return errors.New("invalid Garmin activity")
+	}
 	if _, err := time.Parse("2006-01-02", w.Date); err != nil {
 		return errors.New("enter a valid date")
 	}

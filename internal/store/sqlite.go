@@ -41,7 +41,7 @@ func (s *Store) Save(ctx context.Context, w *training.Workout) error {
 	defer tx.Rollback()
 	q := queries.New(tx)
 	if w.ID == 0 {
-		result, err := q.CreateWorkout(ctx, queries.CreateWorkoutParams{Date: w.Date, Title: w.Title})
+		result, err := q.CreateWorkout(ctx, queries.CreateWorkoutParams{Date: w.Date, Title: w.Title, GarminActivityID: nullableID(w.GarminActivityID)})
 		if err != nil {
 			return err
 		}
@@ -50,7 +50,7 @@ func (s *Store) Save(ctx context.Context, w *training.Workout) error {
 			return err
 		}
 	} else {
-		result, err := q.UpdateWorkout(ctx, queries.UpdateWorkoutParams{ID: w.ID, Date: w.Date, Title: w.Title})
+		result, err := q.UpdateWorkout(ctx, queries.UpdateWorkoutParams{ID: w.ID, Date: w.Date, Title: w.Title, GarminActivityID: nullableID(w.GarminActivityID)})
 		if err != nil {
 			return err
 		}
@@ -81,7 +81,7 @@ func (s *Store) List(ctx context.Context, from, to string) ([]training.Workout, 
 	var last int64
 	for _, row := range rows {
 		if len(out) == 0 || row.ID != last {
-			out = append(out, training.Workout{ID: row.ID, Date: row.Date, Title: row.Title})
+			out = append(out, training.Workout{ID: row.ID, Date: row.Date, Title: row.Title, GarminActivityID: optionalID(row.GarminActivityID)})
 			last = row.ID
 		}
 		out[len(out)-1].Sets = append(out[len(out)-1].Sets, training.Set{Exercise: row.Exercise, Reps: int(row.Reps), Weight: row.Weight, Unit: row.Unit})
@@ -101,4 +101,17 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 		return sql.ErrNoRows
 	}
 	return nil
+}
+
+func nullableID(id *int64) sql.NullInt64 {
+	if id == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *id, Valid: true}
+}
+func optionalID(id sql.NullInt64) *int64 {
+	if !id.Valid {
+		return nil
+	}
+	return &id.Int64
 }

@@ -33,7 +33,8 @@ type Set struct {
 }
 
 type Workout struct {
-	ID    int64  `json:"id"`
-	Date  string `json:"date"`
-	Title string `json:"title"`
+	ID               int64         `json:"id"`
+	Date             string        `json:"date"`
+	Title            string        `json:"title"`
+	GarminActivityID sql.NullInt64 `json:"garmin_activity_id"`
 }

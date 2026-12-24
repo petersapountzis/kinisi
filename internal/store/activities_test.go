@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/petersapountzis/kinisi/internal/garmin"
+	"github.com/petersapountzis/kinisi/internal/training"
 )
 
 func TestActivityImportPreservesNotes(t *testing.T) {
@@ -46,5 +47,32 @@ func TestActivityBatchRollback(t *testing.T) {
 	got, err := db.Activities(ctx, "2026-12-01", "2026-12-31")
 	if err != nil || len(got) != 0 {
 		t.Fatalf("partial import: %+v %v", got, err)
+	}
+}
+
+func TestLinkGarminActivity(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "kinisi.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	a := garmin.Activity{ID: 9, StartLocal: "2026-12-23 08:00:00", Type: garmin.ActivityType{Key: "strength_training"}}
+	if err = db.ImportActivities(ctx, []garmin.Activity{a}); err != nil {
+		t.Fatal(err)
+	}
+	id := a.ID
+	workout := training.Workout{Date: "2026-12-23", Title: "Strength", GarminActivityID: &id, Sets: []training.Set{{Exercise: "Squat", Reps: 5, Weight: 100, Unit: "lb"}}}
+	if err = db.Save(ctx, &workout); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.List(ctx, "2026-12-23", "2026-12-23")
+	if err != nil || len(got) != 1 || got[0].GarminActivityID == nil || *got[0].GarminActivityID != 9 {
+		t.Fatalf("link: %+v %v", got, err)
+	}
+	duplicate := workout
+	duplicate.ID = 0
+	if err = db.Save(ctx, &duplicate); err == nil {
+		t.Fatal("expected duplicate link to fail")
 	}
 }

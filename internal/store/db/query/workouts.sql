@@ -1,8 +1,8 @@
 -- name: CreateWorkout :execresult
-INSERT INTO workouts (date, title) VALUES (?, ?);
+INSERT INTO workouts (date, title, garmin_activity_id) VALUES (?, ?, ?);
 
 -- name: UpdateWorkout :execresult
-UPDATE workouts SET date = ?, title = ? WHERE id = ?;
+UPDATE workouts SET date = ?, title = ?, garmin_activity_id = ? WHERE id = ?;
 
 -- name: DeleteWorkout :execresult
 DELETE FROM workouts WHERE id = ?;
@@ -14,7 +14,7 @@ DELETE FROM sets WHERE workout_id = ?;
 INSERT INTO sets (workout_id, position, exercise, reps, weight, unit) VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: ListWorkoutSets :many
-SELECT w.id, w.date, w.title, s.exercise, s.reps, s.weight, s.unit
+SELECT w.id, w.date, w.title, w.garmin_activity_id, s.exercise, s.reps, s.weight, s.unit
 FROM workouts w JOIN sets s ON s.workout_id = w.id
 WHERE w.date >= ? AND w.date <= ?
 ORDER BY w.date, w.id, s.position;
