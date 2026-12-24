@@ -22,6 +22,15 @@ type GarminActivity struct {
 	Notes          string          `json:"notes"`
 }
 
+type PlannedSession struct {
+	ID     int64  `json:"id"`
+	Date   string `json:"date"`
+	Title  string `json:"title"`
+	Kind   string `json:"kind"`
+	Status string `json:"status"`
+	Notes  string `json:"notes"`
+}
+
 type Set struct {
 	ID        int64   `json:"id"`
 	WorkoutID int64   `json:"workout_id"`
