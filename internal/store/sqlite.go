@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"fmt"
 
+	"github.com/petersapountzis/kinisi/internal/store/db"
+	"github.com/petersapountzis/kinisi/internal/store/db/queries"
 	"github.com/petersapountzis/kinisi/internal/training"
 	_ "modernc.org/sqlite"
 )
@@ -13,20 +15,19 @@ import (
 type Store struct{ db *sql.DB }
 
 func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", path)
+	conn, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`PRAGMA foreign_keys = ON;
- CREATE TABLE IF NOT EXISTS workouts (id INTEGER PRIMARY KEY, date TEXT NOT NULL, title TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS sets (id INTEGER PRIMARY KEY, workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE, position INTEGER NOT NULL, exercise TEXT NOT NULL, reps INTEGER NOT NULL, weight REAL NOT NULL, unit TEXT NOT NULL);
- CREATE INDEX IF NOT EXISTS workouts_date ON workouts(date);`)
+	conn.SetMaxOpenConns(1)
+	if _, err = conn.Exec("PRAGMA foreign_keys = ON"); err == nil {
+		_, err = conn.Exec(db.InitialSchema)
+	}
 	if err != nil {
-		db.Close()
+		conn.Close()
 		return nil, fmt.Errorf("initialize database: %w", err)
 	}
-	return &Store{db}, nil
+	return &Store{conn}, nil
 }
 func (s *Store) Close() error { return s.db.Close() }
 func (s *Store) Save(ctx context.Context, w *training.Workout) error {
@@ -38,70 +39,65 @@ func (s *Store) Save(ctx context.Context, w *training.Workout) error {
 		return err
 	}
 	defer tx.Rollback()
+	q := queries.New(tx)
 	if w.ID == 0 {
-		res, err := tx.ExecContext(ctx, `INSERT INTO workouts(date,title) VALUES(?,?)`, w.Date, w.Title)
+		result, err := q.CreateWorkout(ctx, queries.CreateWorkoutParams{Date: w.Date, Title: w.Title})
 		if err != nil {
 			return err
 		}
-		w.ID, err = res.LastInsertId()
+		w.ID, err = result.LastInsertId()
 		if err != nil {
 			return err
 		}
 	} else {
-		res, err := tx.ExecContext(ctx, `UPDATE workouts SET date=?,title=? WHERE id=?`, w.Date, w.Title, w.ID)
+		result, err := q.UpdateWorkout(ctx, queries.UpdateWorkoutParams{ID: w.ID, Date: w.Date, Title: w.Title})
 		if err != nil {
 			return err
 		}
-		n, err := res.RowsAffected()
+		count, err := result.RowsAffected()
 		if err != nil {
 			return err
 		}
-		if n == 0 {
+		if count == 0 {
 			return sql.ErrNoRows
 		}
-		if _, err = tx.ExecContext(ctx, `DELETE FROM sets WHERE workout_id=?`, w.ID); err != nil {
+		if err = q.DeleteWorkoutSets(ctx, w.ID); err != nil {
 			return err
 		}
 	}
 	for i, set := range w.Sets {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO sets(workout_id,position,exercise,reps,weight,unit) VALUES(?,?,?,?,?,?)`, w.ID, i, set.Exercise, set.Reps, set.Weight, set.Unit); err != nil {
+		if err = q.AddSet(ctx, queries.AddSetParams{WorkoutID: w.ID, Position: int64(i), Exercise: set.Exercise, Reps: int64(set.Reps), Weight: set.Weight, Unit: set.Unit}); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 func (s *Store) List(ctx context.Context, from, to string) ([]training.Workout, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT w.id,w.date,w.title,s.exercise,s.reps,s.weight,s.unit FROM workouts w JOIN sets s ON s.workout_id=w.id WHERE w.date>=? AND w.date<=? ORDER BY w.date,w.id,s.position`, from, to)
+	rows, err := queries.New(s.db).ListWorkoutSets(ctx, queries.ListWorkoutSetsParams{Date: from, Date_2: to})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []training.Workout{}
 	var last int64
-	for rows.Next() {
-		var w training.Workout
-		var set training.Set
-		if err = rows.Scan(&w.ID, &w.Date, &w.Title, &set.Exercise, &set.Reps, &set.Weight, &set.Unit); err != nil {
-			return nil, err
+	for _, row := range rows {
+		if len(out) == 0 || row.ID != last {
+			out = append(out, training.Workout{ID: row.ID, Date: row.Date, Title: row.Title})
+			last = row.ID
 		}
-		if len(out) == 0 || w.ID != last {
-			out = append(out, w)
-			last = w.ID
-		}
-		out[len(out)-1].Sets = append(out[len(out)-1].Sets, set)
+		out[len(out)-1].Sets = append(out[len(out)-1].Sets, training.Set{Exercise: row.Exercise, Reps: int(row.Reps), Weight: row.Weight, Unit: row.Unit})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 func (s *Store) Delete(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM workouts WHERE id=?`, id)
+	result, err := queries.New(s.db).DeleteWorkout(ctx, id)
 	if err != nil {
 		return err
 	}
-	n, err := res.RowsAffected()
+	count, err := result.RowsAffected()
 	if err != nil {
 		return err
 	}
-	if n == 0 {
+	if count == 0 {
 		return sql.ErrNoRows
 	}
 	return nil

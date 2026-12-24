@@ -1,0 +1,15 @@
+CREATE TABLE IF NOT EXISTS workouts (
+  id INTEGER PRIMARY KEY,
+  date TEXT NOT NULL,
+  title TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sets (
+  id INTEGER PRIMARY KEY,
+  workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  exercise TEXT NOT NULL,
+  reps INTEGER NOT NULL,
+  weight REAL NOT NULL,
+  unit TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS workouts_date ON workouts(date);
