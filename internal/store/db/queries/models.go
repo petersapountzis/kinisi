@@ -8,6 +8,11 @@ import (
 	"database/sql"
 )
 
+type AutomaticStrengthLink struct {
+	WorkoutID  int64 `json:"workout_id"`
+	ActivityID int64 `json:"activity_id"`
+}
+
 type FoodEntry struct {
 	ID          int64           `json:"id"`
 	Date        string          `json:"date"`

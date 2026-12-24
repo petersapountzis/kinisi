@@ -36,7 +36,11 @@ func (s *Store) ImportActivities(ctx context.Context, activities []garmin.Activi
 		return err
 	}
 	defer tx.Rollback()
-	if err = importActivities(ctx, queries.New(tx), activities); err != nil {
+	q := queries.New(tx)
+	if err = importActivities(ctx, q, activities); err != nil {
+		return err
+	}
+	if err = reconcileStrength(ctx, q); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -87,6 +91,9 @@ func (s *Store) SaveGarminSync(ctx context.Context, activities []garmin.Activity
 	defer tx.Rollback()
 	q := queries.New(tx)
 	if err = importActivities(ctx, q, activities); err != nil {
+		return err
+	}
+	if err = reconcileStrength(ctx, q); err != nil {
 		return err
 	}
 	if err = q.SetGarminSyncState(ctx, queries.SetGarminSyncStateParams{LastSuccess: state.LastSuccess.UTC().Format(time.RFC3339Nano), LastFullSuccess: state.LastFullSuccess.UTC().Format(time.RFC3339Nano)}); err != nil {

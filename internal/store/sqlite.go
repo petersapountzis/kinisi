@@ -27,6 +27,10 @@ func Open(path string) (*Store, error) {
 		conn.Close()
 		return nil, fmt.Errorf("initialize database: %w", err)
 	}
+	if err = (&Store{conn}).reconcileOnOpen(context.Background()); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("link strength activities: %w", err)
+	}
 	return &Store{conn}, nil
 }
 func (s *Store) Close() error { return s.db.Close() }
@@ -70,6 +74,9 @@ func (s *Store) Save(ctx context.Context, w *training.Workout) error {
 			return err
 		}
 	}
+	if err = reconcileStrength(ctx, q); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 func (s *Store) List(ctx context.Context, from, to string) ([]training.Workout, error) {
@@ -91,7 +98,13 @@ func (s *Store) List(ctx context.Context, from, to string) ([]training.Workout, 
 	return out, nil
 }
 func (s *Store) Delete(ctx context.Context, id int64) error {
-	result, err := queries.New(s.db).DeleteWorkout(ctx, id)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	q := queries.New(tx)
+	result, err := q.DeleteWorkout(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -102,7 +115,30 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 	if count == 0 {
 		return sql.ErrNoRows
 	}
+	if err = reconcileStrength(ctx, q); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func reconcileStrength(ctx context.Context, q *queries.Queries) error {
+	for _, step := range []func(context.Context) error{q.ClearAmbiguousAutomaticStrength, q.DeleteStaleAutomaticStrength, q.FindAutomaticStrengthLinks, q.ApplyAutomaticStrengthLinks} {
+		if err := step(ctx); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+func (s *Store) reconcileOnOpen(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = reconcileStrength(ctx, queries.New(tx)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func nullableID(id *int64) sql.NullInt64 {

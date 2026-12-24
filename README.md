@@ -27,6 +27,8 @@ See [the development plan](docs/plan.md) for the intended direction. Do not comm
 
 Garmin's Personal API requires a key created in Garmin Connect. Set `GARMIN_KEY` (or `KINISI_GARMIN_KEY`) in the server environment or in a gitignored `.env` file in the project directory. Existing environment variables take precedence over `.env`. Keep your key private and never commit it. Restart the server after changing configuration. When configured, Kinisi attempts a sync on startup and again one hour after each attempt completes. The app must be running for these syncs to occur. The local preview also offers a manual refresh. A full import and a subsequent incremental sync have also been checked with one real account; field availability and historical coverage can differ by account. Sync failures are retried on the next scheduled attempt, without saving a partial import. After the first full import, hourly sync checks a 14-day overlap and performs a full refresh at least weekly to catch older updates.
 
+Kinisi automatically links a strength workout to a Garmin strength activity on the same local day when there is exactly one of each. Automatic links are reconsidered if a later import makes the day ambiguous; explicitly selected links are preserved. Sync and linking do not delete workout sets or Garmin activity data.
+
 The personal API is for personal, non-commercial use; see [Garmin's Personal API FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/).
 
 ## Workout ideas (optional)

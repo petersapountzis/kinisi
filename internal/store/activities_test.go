@@ -153,3 +153,99 @@ func TestSyncPersistsCheckpointAndNotesAcrossRestart(t *testing.T) {
 		t.Fatalf("synced activities: %+v %v", got, err)
 	}
 }
+
+func TestAutomaticStrengthLink(t *testing.T) {
+	ctx := context.Background()
+	for _, order := range []string{"workout-first", "garmin-first"} {
+		t.Run(order, func(t *testing.T) {
+			db, err := Open(filepath.Join(t.TempDir(), "auto.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			a := garmin.Activity{ID: 27, StartLocal: "2026-12-23 08:00:00", Type: garmin.ActivityType{Key: "strength_training"}}
+			w := training.Workout{Date: "2026-12-23", Title: "Upper", Sets: []training.Set{{Exercise: "Bench", Reps: 8, Weight: 100, Unit: "lb"}}}
+			if order == "workout-first" {
+				if err = db.Save(ctx, &w); err != nil {
+					t.Fatal(err)
+				}
+				if err = db.ImportActivities(ctx, []garmin.Activity{a}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err = db.ImportActivities(ctx, []garmin.Activity{a}); err != nil {
+					t.Fatal(err)
+				}
+				if err = db.Save(ctx, &w); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := db.List(ctx, w.Date, w.Date)
+			if err != nil || len(got) != 1 || got[0].GarminActivityID == nil || *got[0].GarminActivityID != a.ID || len(got[0].Sets) != 1 {
+				t.Fatalf("automatic match: %+v %v", got, err)
+			}
+		})
+	}
+}
+func TestAutomaticStrengthLinkSkipsAmbiguousActivities(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(filepath.Join(t.TempDir(), "ambiguous.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	activities := []garmin.Activity{{ID: 1, StartLocal: "2026-12-23 08:00:00", Type: garmin.ActivityType{Key: "strength_training"}}, {ID: 2, StartLocal: "2026-12-23 09:00:00", Type: garmin.ActivityType{Key: "strength_training"}}}
+	if err = db.ImportActivities(ctx, activities); err != nil {
+		t.Fatal(err)
+	}
+	w := training.Workout{Date: "2026-12-23", Title: "Upper"}
+	if err = db.Save(ctx, &w); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.List(ctx, w.Date, w.Date)
+	if err != nil || len(got) != 1 || got[0].GarminActivityID != nil {
+		t.Fatalf("ambiguous match: %+v %v", got, err)
+	}
+}
+
+func TestAutomaticStrengthLinkReconsideredWhenAmbiguous(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(filepath.Join(t.TempDir(), "later.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	w := training.Workout{Date: "2026-12-23", Title: "Upper"}
+	if err = db.Save(ctx, &w); err != nil {
+		t.Fatal(err)
+	}
+	first := garmin.Activity{ID: 1, StartLocal: "2026-12-23 08:00:00", Type: garmin.ActivityType{Key: "strength_training"}}
+	if err = db.ImportActivities(ctx, []garmin.Activity{first}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.List(ctx, w.Date, w.Date)
+	if err != nil || got[0].GarminActivityID == nil {
+		t.Fatalf("initial link: %+v %v", got, err)
+	}
+	second := garmin.Activity{ID: 2, StartLocal: "2026-12-23 09:00:00", Type: garmin.ActivityType{Key: "strength_training"}}
+	if err = db.ImportActivities(ctx, []garmin.Activity{second}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = db.List(ctx, w.Date, w.Date)
+	if err != nil || got[0].GarminActivityID != nil {
+		t.Fatalf("ambiguous link remained: %+v %v", got, err)
+	}
+	// An explicit choice survives later syncs, even when the day remains ambiguous.
+	id := int64(1)
+	w.GarminActivityID = &id
+	if err = db.Save(ctx, &w); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.ImportActivities(ctx, []garmin.Activity{first, second}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = db.List(ctx, w.Date, w.Date)
+	if err != nil || got[0].GarminActivityID == nil || *got[0].GarminActivityID != 1 {
+		t.Fatalf("explicit link lost: %+v %v", got, err)
+	}
+}
