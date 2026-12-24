@@ -1,0 +1,22 @@
+const $ = (selector, parent = document) => parent.querySelector(selector);
+const days = $('#days'), status = $('#status'), editor = $('#editor'), form = $('#workout-form');
+let week = monday(new Date()), workouts = [], editing = null;
+function localDate(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function monday(d) { const result = new Date(d.getFullYear(),d.getMonth(),d.getDate()); result.setDate(result.getDate() - (result.getDay()+6)%7); return result; }
+function addDays(d,n) { const result = new Date(d); result.setDate(result.getDate()+n); return result; }
+function escapeHTML(s) { const e=document.createElement('span');e.textContent=s;return e.innerHTML; }
+async function loadWeek() {
+ const from=localDate(week),to=localDate(addDays(week,6));
+ $('#week-range').textContent=`${week.toLocaleDateString(undefined,{month:'short',day:'numeric'})} – ${addDays(week,6).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}`;
+ status.textContent='Loading…';days.replaceChildren();
+ try { const response=await fetch(`/api/workouts?from=${from}&to=${to}`);if(!response.ok)throw new Error('Could not load workouts.');workouts=await response.json();renderWeek();status.textContent=''; }
+ catch(error){status.textContent=error.message;}
+}
+function renderWeek(){days.replaceChildren();for(let i=0;i<7;i++){const date=addDays(week,i);const day=document.createElement('div');day.className='day';day.innerHTML=`<div class="day-name">${date.toLocaleDateString(undefined,{weekday:'short'}).toUpperCase()}</div><div class="day-date">${date.getDate()}</div><div class="day-items"></div>`;const container=$('.day-items',day);for(const workout of workouts.filter(x=>x.date===localDate(date))){const button=document.createElement('button');button.className='workout';button.innerHTML=`${escapeHTML(workout.title)}<small>${workout.sets.length} ${workout.sets.length===1?'set':'sets'}</small>`;button.addEventListener('click',()=>openEditor(workout));container.append(button);}days.append(day);}}
+function addSet(set={}) {set={exercise:'',reps:'',weight:'',unit:'lb',...set};const row=$('#set-template').content.firstElementChild.cloneNode(true);for(const name of ['exercise','reps','weight','unit'])$(`[name=${name}]`,row).value=set[name];$('.remove',row).addEventListener('click',()=>row.remove());$('#sets').append(row);}
+function openEditor(workout=null) {editing=workout;form.reset();$('#sets').replaceChildren();$('#form-error').textContent='';$('#form-title').textContent=workout?'Edit workout':'Log a workout';$('#delete-workout').hidden=!workout;form.elements.title.value=workout?.title||'';form.elements.date.value=workout?.date||localDate(new Date());(workout?.sets||[{}]).forEach(addSet);editor.showModal();}
+$('#new-workout').onclick=()=>openEditor();$('#close-editor').onclick=()=>editor.close();$('#add-set').onclick=()=>addSet();
+$('#previous').onclick=()=>{week=addDays(week,-7);loadWeek()};$('#next').onclick=()=>{week=addDays(week,7);loadWeek()};$('#today').onclick=()=>{week=monday(new Date());loadWeek()};
+form.addEventListener('submit',async event=>{event.preventDefault();const rows=[...document.querySelectorAll('.set-row')];if(!rows.length){$('#form-error').textContent='Add at least one set.';return;}const payload={date:form.elements.date.value,title:form.elements.title.value,sets:rows.map(row=>({exercise:$('[name=exercise]',row).value,reps:Number($('[name=reps]',row).value),weight:Number($('[name=weight]',row).value),unit:$('[name=unit]',row).value}))};const button=form.querySelector('[type=submit]');button.disabled=true;$('#form-error').textContent='';try{const response=await fetch(editing?`/api/workouts/${editing.id}`:'/api/workouts',{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!response.ok)throw new Error(await response.text());editor.close();week=monday(new Date(`${payload.date}T12:00:00`));await loadWeek();status.textContent='Workout saved.';}catch(error){$('#form-error').textContent=error.message||'Unable to save workout.';}finally{button.disabled=false;}});
+$('#delete-workout').onclick=async()=>{if(!editing||!confirm('Delete this workout?'))return;try{const response=await fetch(`/api/workouts/${editing.id}`,{method:'DELETE'});if(!response.ok)throw new Error('Could not delete workout.');editor.close();await loadWeek();status.textContent='Workout deleted.';}catch(error){$('#form-error').textContent=error.message;}};
+loadWeek();
