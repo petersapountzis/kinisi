@@ -1,12 +1,14 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/petersapountzis/kinisi/internal/garmin"
 	"github.com/petersapountzis/kinisi/internal/store"
 )
 
@@ -35,5 +37,38 @@ func TestWorkoutAPI(t *testing.T) {
 	handler.ServeHTTP(res, req)
 	if res.Code != 400 {
 		t.Fatalf("invalid payload: %d", res.Code)
+	}
+}
+
+func TestActivitiesAndNotes(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	err = db.ImportActivities(context.Background(), []garmin.Activity{{ID: 42, Name: "Run", Type: garmin.ActivityType{Key: "running"}, StartLocal: "2026-12-23 07:00:00"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := Handler(db)
+	req := httptest.NewRequest(http.MethodPut, "http://kinisi.local/api/activities/42/notes", strings.NewReader(`{"notes":"Felt strong"}`))
+	req.Header.Set("Origin", "http://kinisi.local")
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusNoContent {
+		t.Fatalf("notes: %d %s", res.Code, res.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/activities?from=2026-12-23&to=2026-12-23", nil)
+	res = httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != 200 || !strings.Contains(res.Body.String(), "Felt strong") {
+		t.Fatalf("activities: %d %s", res.Code, res.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodPut, "http://kinisi.local/api/activities/42/notes", strings.NewReader(`{"notes":"Cross-site"}`))
+	req.Header.Set("Origin", "https://other.example")
+	res = httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin mutation: %d", res.Code)
 	}
 }

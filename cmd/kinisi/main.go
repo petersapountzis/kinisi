@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/petersapountzis/kinisi/internal/garmin"
 	"github.com/petersapountzis/kinisi/internal/store"
 	"github.com/petersapountzis/kinisi/internal/web"
 )
@@ -24,7 +25,11 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	server := &http.Server{Addr: addr, Handler: web.Handler(db), ReadHeaderTimeout: 5 * time.Second}
+	var syncer web.Syncer
+	if key := os.Getenv("KINISI_GARMIN_KEY"); key != "" {
+		syncer = &garmin.Syncer{Client: garmin.NewClient(), Store: db, Key: key}
+	}
+	server := &http.Server{Addr: addr, Handler: web.Handler(db, syncer), ReadHeaderTimeout: 5 * time.Second}
 	log.Printf("Kinisi listening at http://%s", addr)
 	log.Fatal(server.ListenAndServe())
 }
