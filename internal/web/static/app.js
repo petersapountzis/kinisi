@@ -1,18 +1,23 @@
 const $ = (selector, parent = document) => parent.querySelector(selector);
 const days = $('#days'), status = $('#status'), editor = $('#editor'), form = $('#workout-form');
-let week = monday(new Date()), workouts = [], editing = null;
+let week = monday(new Date()), workouts = [], editing = null, view = 'week', month = new Date(new Date().getFullYear(), new Date().getMonth(), 1), requestSequence = 0;
 function localDate(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 function monday(d) { const result = new Date(d.getFullYear(),d.getMonth(),d.getDate()); result.setDate(result.getDate() - (result.getDay()+6)%7); return result; }
 function addDays(d,n) { const result = new Date(d); result.setDate(result.getDate()+n); return result; }
 function escapeHTML(s) { const e=document.createElement('span');e.textContent=s;return e.innerHTML; }
 async function loadWeek() {
- const from=localDate(week),to=localDate(addDays(week,6));
- $('#week-range').textContent=`${week.toLocaleDateString(undefined,{month:'short',day:'numeric'})} – ${addDays(week,6).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}`;
- status.textContent='Loading…';days.replaceChildren();
- try { const response=await fetch(`/api/workouts?from=${from}&to=${to}`);if(!response.ok)throw new Error('Could not load workouts.');workouts=await response.json();renderWeek();status.textContent=''; }
- catch(error){status.textContent=error.message;}
+ const requestedView=view, sequence=++requestSequence;
+ const start=requestedView==='week'?week:month;
+ const end=requestedView==='week'?addDays(week,6):new Date(month.getFullYear(),month.getMonth()+1,0);
+ const from=localDate(start),to=localDate(end);
+ $('#view-heading').textContent=requestedView==='week'?(localDate(start)===localDate(monday(new Date()))?'This week':'Week view'):'Monthly history';
+ $('#week-range').textContent=view==='week'?`${start.toLocaleDateString(undefined,{month:'short',day:'numeric'})} – ${end.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}`:start.toLocaleDateString(undefined,{month:'long',year:'numeric'});
+ $('#view-week').toggleAttribute('aria-current',view==='week');$('#view-month').toggleAttribute('aria-current',view==='month');
+ if(view==='week')$('#view-week').setAttribute('aria-current','page');else $('#view-month').setAttribute('aria-current','page');
+ status.textContent='Loading…';days.replaceChildren();$('#lift-total').textContent='—';$('#set-total').textContent='—';
+ try {const response=await fetch(`/api/workouts?from=${from}&to=${to}`);if(!response.ok)throw new Error('Could not load workouts.');const result=await response.json();if(sequence!==requestSequence)return;workouts=result;$('#lift-total').textContent=workouts.length;$('#set-total').textContent=workouts.reduce((n,w)=>n+w.sets.length,0);renderDays(start,end,requestedView);status.textContent='';}catch(error){if(sequence===requestSequence)status.textContent=error.message;}
 }
-function renderWeek(){days.replaceChildren();for(let i=0;i<7;i++){const date=addDays(week,i);const day=document.createElement('div');day.className='day';day.innerHTML=`<div class="day-name">${date.toLocaleDateString(undefined,{weekday:'short'}).toUpperCase()}</div><div class="day-date">${date.getDate()}</div><div class="day-items"></div>`;const container=$('.day-items',day);for(const workout of workouts.filter(x=>x.date===localDate(date))){const button=document.createElement('button');button.className='workout';button.innerHTML=`${escapeHTML(workout.title)}<small>${workout.sets.length} ${workout.sets.length===1?'set':'sets'}</small>`;button.addEventListener('click',()=>openEditor(workout));container.append(button);}days.append(day);}}
+function renderDays(start,end,requestedView){days.replaceChildren();for(let date=new Date(start);date<=end;date=addDays(date,1)){const day=document.createElement('div');day.className='day';const matches=workouts.filter(x=>x.date===localDate(date));if(requestedView==='month'&&!matches.length)continue;day.innerHTML=`<div class="day-meta">${date.toLocaleDateString(undefined,{weekday:'short'}).toUpperCase()}<span class="day-date">${date.getDate()}</span></div><div class="day-items"></div>`;const container=$('.day-items',day);if(!matches.length)container.innerHTML='<div class="empty">No activity logged</div>';for(const workout of matches){const button=document.createElement('button');button.className='workout';button.innerHTML=`${escapeHTML(workout.title)}<small>Strength · ${workout.sets.length} ${workout.sets.length===1?'set':'sets'}</small>`;button.addEventListener('click',()=>openEditor(workout));container.append(button);}days.append(day);}if(requestedView==='month'&&!days.children.length){const empty=document.createElement('p');empty.className='empty';empty.textContent='No workouts logged this month.';days.append(empty);}}
 function groupSets(sets) {
  const groups=[];
  for (const set of sets) {
@@ -57,7 +62,10 @@ function addExercise(group=null) {
 }
 function openEditor(workout=null) {editing=workout;form.reset();$('#exercises').replaceChildren();$('#form-error').textContent='';$('#form-title').textContent=workout?'Edit workout':'Log a workout';$('#delete-workout').hidden=!workout;form.elements.title.value=workout?.title||'';form.elements.date.value=workout?.date||localDate(new Date());if(workout)groupSets(workout.sets).forEach(addExercise);else addExercise();editor.showModal();}
 $('#new-workout').onclick=()=>openEditor();$('#close-editor').onclick=()=>editor.close();$('#add-exercise').onclick=()=>addExercise();
-$('#previous').onclick=()=>{week=addDays(week,-7);loadWeek()};$('#next').onclick=()=>{week=addDays(week,7);loadWeek()};$('#today').onclick=()=>{week=monday(new Date());loadWeek()};
+$('#previous').onclick=()=>{if(view==='week')week=addDays(week,-7);else month=new Date(month.getFullYear(),month.getMonth()-1,1);loadWeek()};
+$('#next').onclick=()=>{if(view==='week')week=addDays(week,7);else month=new Date(month.getFullYear(),month.getMonth()+1,1);loadWeek()};
+$('#today').onclick=()=>{week=monday(new Date());month=new Date(new Date().getFullYear(),new Date().getMonth(),1);loadWeek()};
+$('#view-week').onclick=()=>{view='week';loadWeek()};$('#view-month').onclick=()=>{view='month';loadWeek()};
 form.addEventListener('submit',async event=>{
  event.preventDefault();
  const cards=[...document.querySelectorAll('.exercise-card')];
@@ -66,7 +74,7 @@ form.addEventListener('submit',async event=>{
  if(sets.length>100){$('#form-error').textContent='A workout can contain at most 100 sets.';return;}
  const payload={date:form.elements.date.value,title:form.elements.title.value,sets};
  const button=form.querySelector('[type=submit]');button.disabled=true;$('#form-error').textContent='';
- try{const response=await fetch(editing?`/api/workouts/${editing.id}`:'/api/workouts',{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!response.ok)throw new Error(await response.text());editor.close();week=monday(new Date(`${payload.date}T12:00:00`));await loadWeek();status.textContent='Workout saved.';}catch(error){$('#form-error').textContent=error.message||'Unable to save workout.';}finally{button.disabled=false;}
+ try{const response=await fetch(editing?`/api/workouts/${editing.id}`:'/api/workouts',{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!response.ok)throw new Error(await response.text());editor.close();week=monday(new Date(`${payload.date}T12:00:00`));month=new Date(Number(payload.date.slice(0,4)),Number(payload.date.slice(5,7))-1,1);await loadWeek();status.textContent='Workout saved.';}catch(error){$('#form-error').textContent=error.message||'Unable to save workout.';}finally{button.disabled=false;}
 });
 $('#delete-workout').onclick=async()=>{if(!editing||!confirm('Delete this workout?'))return;try{const response=await fetch(`/api/workouts/${editing.id}`,{method:'DELETE'});if(!response.ok)throw new Error('Could not delete workout.');editor.close();await loadWeek();status.textContent='Workout deleted.';}catch(error){$('#form-error').textContent=error.message;}};
 loadWeek();
