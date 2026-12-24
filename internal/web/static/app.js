@@ -31,8 +31,21 @@ function activitySummary(a){return ['Garmin',isRun(a)?'Run':(a.activityType?.typ
 function openActivity(a){selectedActivity=a;$('#activity-title').textContent=a.activityName||'Garmin activity';$('#activity-date').textContent=`Garmin · ${a.startTimeLocal||'Date unavailable'}`;$('#activity-error').textContent='';$('#activity-notes-form').elements.notes.value=a.notes||'';const stats=$('#activity-stats');stats.replaceChildren();const values=[['Distance',distance(a)],['Time',duration(a)],['Pace',isRun(a)?pace(a):null],['Avg heart rate',a.averageHR!=null?`${Math.round(a.averageHR)} bpm`:null],['Max heart rate',a.maxHR!=null?`${Math.round(a.maxHR)} bpm`:null],['Elevation gain',a.elevationGain!=null?`${Math.round(a.elevationGain*3.28084)} ft`:null]];for(const [label,value] of values){const box=document.createElement('div');const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value||'Not available';box.append(dt,dd);stats.append(box);}$('#activity-dialog').showModal();}
 $('#close-activity').onclick=()=>$('#activity-dialog').close();
 $('#activity-notes-form').addEventListener('submit',async event=>{event.preventDefault();if(!selectedActivity)return;const button=event.currentTarget.querySelector('[type=submit]');button.disabled=true;try{const response=await fetch(`/api/activities/${selectedActivity.activityId}/notes`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({notes:event.currentTarget.elements.notes.value})});if(!response.ok)throw new Error('Could not save notes. Try again.');$('#activity-dialog').close();await loadWeek();status.textContent='Notes saved.';}catch(error){$('#activity-error').textContent=error.message;}finally{button.disabled=false;}});
-async function checkGarmin(){try{const response=await fetch('/api/garmin/status');if(!response.ok)throw new Error();const data=await response.json();$('#garmin-status').textContent=data.configured?'Garmin ready to sync':'Garmin not configured';$('#sync-garmin').hidden=!data.configured;}catch{$('#garmin-status').textContent='Garmin status unavailable';}}
-$('#sync-garmin').onclick=async event=>{const button=event.currentTarget;button.disabled=true;$('#garmin-status').textContent='Syncing Garmin…';try{const response=await fetch('/api/garmin/sync',{method:'POST'});if(!response.ok)throw new Error('Garmin sync failed. Check your key and try again.');const data=await response.json();await loadWeek();$('#garmin-status').textContent=`Sync complete · ${data.imported} activities checked`;}catch(error){$('#garmin-status').textContent=error.message;}finally{button.disabled=false;}};
+let lastSyncSuccess=null, syncStatusLoaded=false;
+async function checkGarmin(){
+ try{
+  const response=await fetch('/api/garmin/status');if(!response.ok)throw new Error();const data=await response.json();const state=data.status||{};
+  $('#sync-garmin').hidden=!data.configured;$('#sync-garmin').disabled=!!state.running;
+  if(!data.configured)$('#garmin-status').textContent='Garmin not configured';
+  else if(state.running)$('#garmin-status').textContent='Syncing Garmin…';
+  else if(state.last_outcome==='failed')$('#garmin-status').textContent=state.last_success?`Sync failed · last success ${new Date(state.last_success).toLocaleString()}`:'Garmin sync failed · will retry';
+  else if(state.last_success)$('#garmin-status').textContent=`Last synced ${new Date(state.last_success).toLocaleString()}`;
+  else $('#garmin-status').textContent='Garmin waiting to sync';
+  if(syncStatusLoaded&&state.last_success&&state.last_success!==lastSyncSuccess)await loadWeek();
+  lastSyncSuccess=state.last_success||null;syncStatusLoaded=true;
+ }catch{$('#garmin-status').textContent='Garmin status unavailable';}
+}
+$('#sync-garmin').onclick=async event=>{const button=event.currentTarget;button.disabled=true;$('#garmin-status').textContent='Syncing Garmin…';try{const response=await fetch('/api/garmin/sync',{method:'POST'});if(!response.ok)throw new Error('Garmin sync failed. Check the connection and try again.');await loadWeek();await checkGarmin();}catch(error){$('#garmin-status').textContent=error.message;}finally{button.disabled=false;}};
 function groupSets(sets) {
  const groups=[];
  for (const set of sets) {
@@ -101,3 +114,4 @@ form.addEventListener('submit',async event=>{
 $('#delete-workout').onclick=async()=>{if(!editing||!confirm('Delete this workout?'))return;try{const response=await fetch(`/api/workouts/${editing.id}`,{method:'DELETE'});if(!response.ok)throw new Error('Could not delete workout.');editor.close();await loadWeek();status.textContent='Workout deleted.';}catch(error){$('#form-error').textContent=error.message;}};
 loadWeek();
 checkGarmin();
+setInterval(checkGarmin,30000);

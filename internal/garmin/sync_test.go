@@ -77,3 +77,27 @@ func TestRunSyncsImmediatelyAndStops(t *testing.T) {
 		t.Fatal("sync did not stop")
 	}
 }
+
+func TestSyncStatusReportsFailureWithoutLosingLastSuccess(t *testing.T) {
+	store := &fakeStore{}
+	s := Syncer{Client: fakeClient{pages: map[int][]Activity{0: {{ID: 1}}}}, Store: store, Key: "key"}
+	if _, err := s.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	success := s.Status()
+	if success.LastSuccess == nil || success.LastAttempt == nil || success.LastOutcome != "succeeded" || success.Running {
+		t.Fatalf("success status: %+v", success)
+	}
+	page := make([]Activity, 100)
+	for i := range page {
+		page[i].ID = int64(i + 1)
+	}
+	s.Client = fakeClient{pages: map[int][]Activity{0: page}, fail: 100}
+	if _, err := s.Sync(context.Background()); err == nil {
+		t.Fatal("expected failure")
+	}
+	failed := s.Status()
+	if failed.LastOutcome != "failed" || failed.LastSuccess == nil || !failed.LastSuccess.Equal(*success.LastSuccess) || failed.Running {
+		t.Fatalf("failure status: %+v", failed)
+	}
+}

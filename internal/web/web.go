@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/petersapountzis/kinisi/internal/garmin"
 	"github.com/petersapountzis/kinisi/internal/store"
 	"github.com/petersapountzis/kinisi/internal/training"
 )
@@ -169,7 +170,17 @@ func Handler(store Storage, syncers ...Syncer) http.Handler {
 	})
 	mux.HandleFunc("GET /api/garmin/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]bool{"configured": len(syncers) > 0 && syncers[0] != nil})
+		result := struct {
+			Configured bool               `json:"configured"`
+			Status     *garmin.SyncStatus `json:"status,omitempty"`
+		}{Configured: len(syncers) > 0 && syncers[0] != nil}
+		if result.Configured {
+			if provider, ok := syncers[0].(interface{ Status() garmin.SyncStatus }); ok {
+				state := provider.Status()
+				result.Status = &state
+			}
+		}
+		_ = json.NewEncoder(w).Encode(result)
 	})
 	mux.HandleFunc("POST /api/garmin/sync", func(w http.ResponseWriter, r *http.Request) {
 		if len(syncers) == 0 || syncers[0] == nil {

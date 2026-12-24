@@ -72,3 +72,22 @@ func TestActivitiesAndNotes(t *testing.T) {
 		t.Fatalf("cross-origin mutation: %d", res.Code)
 	}
 }
+
+type statusSyncer struct{ status garmin.SyncStatus }
+
+func (s statusSyncer) Sync(context.Context) (int, error) { return 0, nil }
+func (s statusSyncer) Status() garmin.SyncStatus         { return s.status }
+func TestGarminStatus(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h := Handler(db, statusSyncer{status: garmin.SyncStatus{LastOutcome: "failed"}})
+	req := httptest.NewRequest(http.MethodGet, "/api/garmin/status", nil)
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, req)
+	if res.Code != 200 || !strings.Contains(res.Body.String(), `"last_outcome":"failed"`) {
+		t.Fatalf("status: %d %s", res.Code, res.Body.String())
+	}
+}

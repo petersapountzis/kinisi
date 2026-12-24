@@ -17,18 +17,47 @@ type ActivityStore interface {
 	ImportActivities(context.Context, []Activity) error
 }
 type Syncer struct {
-	Client ActivityClient
-	Store  ActivityStore
-	Key    string
-	mu     sync.Mutex
+	Client   ActivityClient
+	Store    ActivityStore
+	Key      string
+	mu       sync.Mutex
+	statusMu sync.RWMutex
+	status   SyncStatus
 }
 
+// SyncStatus contains no credentials or health information.
+type SyncStatus struct {
+	Running     bool       `json:"running"`
+	LastAttempt *time.Time `json:"last_attempt"`
+	LastSuccess *time.Time `json:"last_success"`
+	LastOutcome string     `json:"last_outcome"`
+}
+
+func (s *Syncer) Status() SyncStatus { s.statusMu.RLock(); defer s.statusMu.RUnlock(); return s.status }
+
 // Sync retrieves pages before making any database changes, preventing partial imports.
-func (s *Syncer) Sync(ctx context.Context) (int, error) {
+func (s *Syncer) Sync(ctx context.Context) (count int, syncErr error) {
 	if !s.mu.TryLock() {
 		return 0, errors.New("Garmin sync is already running")
 	}
 	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	s.statusMu.Lock()
+	s.status.Running = true
+	s.status.LastAttempt = &now
+	s.statusMu.Unlock()
+	defer func() {
+		s.statusMu.Lock()
+		defer s.statusMu.Unlock()
+		s.status.Running = false
+		if syncErr != nil {
+			s.status.LastOutcome = "failed"
+		} else {
+			success := time.Now().UTC()
+			s.status.LastSuccess = &success
+			s.status.LastOutcome = "succeeded"
+		}
+	}()
 	if strings.TrimSpace(s.Key) == "" {
 		return 0, errors.New("Garmin key is not configured")
 	}
