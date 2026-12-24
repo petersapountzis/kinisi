@@ -27,6 +27,9 @@ type Storage interface {
 	Delete(context.Context, int64) error
 	Activities(context.Context, string, string) ([]store.ImportedActivity, error)
 	SetActivityNotes(context.Context, int64, string) error
+	Plans(context.Context, string, string) ([]training.Plan, error)
+	SavePlan(context.Context, *training.Plan) error
+	DeletePlan(context.Context, int64) error
 }
 
 type Syncer interface {
@@ -35,6 +38,7 @@ type Syncer interface {
 
 func Handler(store Storage, syncers ...Syncer) http.Handler {
 	mux := http.NewServeMux()
+	planRoutes(mux, store)
 	mux.HandleFunc("GET /api/workouts", func(w http.ResponseWriter, r *http.Request) {
 		from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
 		if _, err := time.Parse("2006-01-02", from); err != nil {
