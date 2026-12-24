@@ -52,3 +52,29 @@ func TestWorkoutPersistence(t *testing.T) {
 		t.Fatalf("missing delete: %v", err)
 	}
 }
+
+func TestMigrateExistingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "existing.db")
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = legacy.Exec(`CREATE TABLE workouts (id INTEGER PRIMARY KEY, date TEXT NOT NULL, title TEXT NOT NULL); CREATE TABLE sets (id INTEGER PRIMARY KEY, workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE, position INTEGER NOT NULL, exercise TEXT NOT NULL, reps INTEGER NOT NULL, weight REAL NOT NULL, unit TEXT NOT NULL); INSERT INTO workouts(id,date,title) VALUES(1,'2026-12-23','Existing'); INSERT INTO sets(workout_id,position,exercise,reps,weight,unit) VALUES(1,0,'Squat',5,100,'lb');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.Close()
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	got, err := db.List(context.Background(), "2026-12-01", "2026-12-31")
+	if err != nil || len(got) != 1 || got[0].Title != "Existing" || len(got[0].Sets) != 1 {
+		t.Fatalf("legacy data: %+v %v", got, err)
+	}
+	var version int
+	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 1 {
+		t.Fatalf("migration version: %d %v", version, err)
+	}
+}

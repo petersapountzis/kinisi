@@ -21,7 +21,7 @@ func Open(path string) (*Store, error) {
 	}
 	conn.SetMaxOpenConns(1)
 	if _, err = conn.Exec("PRAGMA foreign_keys = ON"); err == nil {
-		_, err = conn.Exec(db.InitialSchema)
+		err = db.Migrate(context.Background(), conn)
 	}
 	if err != nil {
 		conn.Close()
