@@ -1,6 +1,6 @@
 # Kinisi
 
-A personal training app for strength and running, intended for iPhone and Mac. The first local preview supports creating, editing, deleting and viewing strength sessions by week. Garmin sync, planning, accounts and hosting are not implemented yet.
+A personal training app for strength and running, intended for iPhone and Mac. The first local preview supports creating, editing, deleting and viewing strength sessions by week or month. Garmin sync, planning, accounts and hosting are not implemented yet.
 
 ## Run locally
 
