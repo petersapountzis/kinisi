@@ -49,6 +49,7 @@ func HandlerWithCoach(store Storage, coach Suggester, syncers ...Syncer) http.Ha
 	mux := http.NewServeMux()
 	coachRoutes(mux, store, coach)
 	planRoutes(mux, store)
+	forecastRoutes(mux, store)
 	foodRoutes(mux, store)
 	mux.HandleFunc("GET /api/exercises", func(w http.ResponseWriter, r *http.Request) {
 		library, err := catalog.Load()
