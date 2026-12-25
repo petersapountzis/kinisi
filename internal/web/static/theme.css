@@ -1,0 +1,86 @@
+:root {
+  color-scheme:light;
+  --bg:#faf9f6; --surface:#fff; --soft:#eeedea; --text:#222126; --muted:#65636b;
+  --line:#dfdeda; --run:#96601b; --lift:#695495; --tint:#ece7f6; --contrast:white;
+  --danger:#af3544; --body:#cac8cd; --gold:#dfac57; --iris:#9280be;
+}
+:root[data-theme=dark] {
+  color-scheme:dark;
+  --bg:#151518; --surface:#1e1e22; --soft:#29292f; --text:#f4f1ec; --muted:#aba9b1;
+  --line:#38383f; --run:#e6bd78; --lift:#bdacdf; --tint:#353041; --contrast:#18161a;
+  --danger:#ff9b98; --body:#494951; --gold:#d4a75f; --iris:#a997cc;
+}
+:root,body,main {background:var(--bg);color:var(--text);accent-color:var(--lift);caret-color:var(--lift)}
+main {max-width:740px;padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+.app-header {background:var(--bg);color:var(--text);border-color:var(--line);height:66px}
+.brand {display:flex;gap:8px;align-items:center;font-size:24px;letter-spacing:-.04em;color:inherit;margin-right:auto}
+.brand svg {color:var(--lift)}
+.header-actions {gap:6px}
+#theme,#sync-toggle {width:44px;background:none;border:0;display:grid;place-items:center;color:var(--muted);position:relative}
+#sync-toggle::after {content:"";position:absolute;right:7px;top:8px;width:7px;height:7px;background:var(--gold);border-radius:50%;box-shadow:0 0 0 2px var(--bg)}
+#sync-toggle[data-state=ready]::after {background:#61a78e}
+#sync-toggle[data-state=error]::after {background:var(--danger)}
+#sync-panel {inset:70px 0 auto;background:var(--surface);color:var(--text);width:min(380px,94vw);border:1px solid var(--line);border-radius:18px;padding:12px 18px;box-shadow:0 18px 44px #0002}
+.plan-add,.food-add,.context-heading button,.sync-row button,.planned-session {background:var(--soft);color:var(--text);border:0}
+.training {padding-top:10px}
+.period-nav,.period-nav button,.period-nav .today {color:var(--muted);border-color:var(--line)}
+.period-nav {gap:4px;font-weight:550}
+.period-nav button {min-width:38px}
+.period-nav .today {border:none;color:var(--lift);padding:0}
+#view-heading {font-size:clamp(1.65rem,5vw,2.1rem);margin:6px 0 18px}
+#status,.day-meta,.empty,.workout small,.planned-session small,.hint,.catalog-credit,.sync-note,#muscle-status,.body-map figcaption,.calendar-summary,#calendar-status,.calendar-legend,.muscle-group p,.food-item small,label {color:var(--muted)}
+.day-date,.workout,.food-item {color:var(--text)}
+.day,.food-item,.muscle-section,.muscle-group,.activity-calendar {border-color:var(--line)}
+.day {padding:15px 0;align-items:center}
+.workout {position:relative;padding:5px 0 5px 15px;line-height:1.25;overflow-wrap:anywhere}
+.workout::before {content:"";position:absolute;inset:5px auto 5px 0;width:3px;background:var(--muted);border-radius:3px}
+.workout[data-sport=run]::before {background:var(--gold)}
+.workout[data-sport=strength]::before {background:var(--iris)}
+.linked-detail {margin-left:15px;min-height:44px}
+.linked-detail,.catalog-credit a,.muscle-section summary {color:var(--lift)}
+input,textarea,select {background:var(--surface);color:var(--text);border-color:var(--line)}
+.primary {background:var(--text);color:var(--bg);border:0}
+main :focus-visible {outline:2px solid var(--lift);outline-offset:2px}
+main :is(.week-heading,.muscle-section,.activity-calendar) h2 {font-size:1.16rem;letter-spacing:-.025em}
+.muscle-section {margin-top:20px;padding:18px 0 6px;border-bottom:1px solid var(--line)}
+#muscle-status:empty {display:none}
+.muscle-section .body-maps {align-items:center;flex-wrap:wrap;margin:18px 0 0;gap:12px clamp(26px,10vw,72px)}
+.muscle-section .body-map {width:auto;max-width:38%}
+.muscle-section .body-map svg {height:clamp(205px,56vw,280px);display:block;margin-bottom:6px}
+.body-map path {fill:var(--body);stroke:var(--bg);transition:fill .22s}
+.body-map path.targeted {fill:var(--lift)}
+.body-map path.dimmed {fill:var(--body)}
+.muscle-section summary {cursor:pointer;padding-block:14px;font-size:.82rem}
+.calendar-cell,.legend-cell {background:var(--soft)}
+.activity-calendar [data-level="1"] {background:color-mix(in srgb,var(--iris) 50%,var(--soft))}
+.activity-calendar [data-level="2"] {background:var(--iris)}
+.activity-calendar [data-level="3"] {background:var(--gold)}
+.bottom-nav {width:min(94%,410px);background:color-mix(in srgb,var(--surface) 92%,transparent);border-color:var(--line);box-shadow:0 10px 32px #0002;border-radius:26px;padding:6px;align-items:center;z-index:5}
+.bottom-nav button {flex:1;display:grid;place-items:center;gap:4px;font-size:.68rem;padding:6px 0;color:var(--muted)}
+.bottom-nav button[aria-current=page] {color:var(--lift);background:var(--tint);border-radius:19px}
+.bottom-nav #new-workout {flex:0 0 48px;height:48px;margin:0 6px;background:var(--text);color:var(--bg);font-size:29px;border-radius:50%;padding:0;font-weight:400}
+#react-summary .chart-height [data-kind=run] {background:var(--gold)}
+#react-summary .chart-height [data-kind=strength] {background:var(--iris)}
+@media(max-width:380px){main{padding-inline:15px}.app-header{margin-inline:-15px;padding-inline:15px}.period-nav{font-size:.74rem;gap:0}.period-nav button{min-width:30px}}
+@media(prefers-reduced-transparency:reduce){.bottom-nav{background:var(--surface)}}
+@media(prefers-reduced-motion:no-preference){
+  .body-map .targeted {animation:recruit .45s ease-out}
+  @keyframes recruit {from{fill:var(--body)} 45%{fill:var(--iris);filter:drop-shadow(0 0 1px var(--iris))}}
+  button {transition:transform .16s,background-color .18s,color .18s}
+  button:active {transform:scale(.97)}
+  #theme:active {transform:rotate(135deg)}
+}
+@media(prefers-reduced-motion:reduce){.body-map path{transition:none}}
+#coach-status {color:var(--danger)}
+@media(prefers-reduced-motion:no-preference){
+  ::view-transition-old(root) {animation:none}
+  ::view-transition-new(root) {animation:sweep .44s cubic-bezier(.3,.7,.2,1)}
+  @keyframes sweep {from{clip-path:circle(0 at var(--origin))}to{clip-path:circle(145vmax at var(--origin))}}
+}
+main ::placeholder {color:var(--muted)}
+
+.body-map path {cursor:pointer;touch-action:manipulation}
+.body-map path.inspected {fill:var(--text);stroke:var(--lift);stroke-width:.22;animation:none}
+main .body-map path:focus-visible {outline:none;stroke:var(--run);stroke-width:.55}
+.map-readout {flex-basis:100%;text-align:center;color:var(--muted);font-size:.85rem;line-height:1.5;min-height:1.5em}
+.body-maps:has(.inspected) .map-readout {color:var(--text);font-weight:600}

@@ -47,11 +47,15 @@ Kinisi automatically links a strength workout to a Garmin strength activity on t
 
 The personal API is for personal, non-commercial use; see [Garmin's Personal API FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/).
 
-## Workout ideas (optional)
+## Seven-day forecast
 
-Set `OPENAI_API_KEY` in the server environment to enable the Ideas screen. The default model is `gpt-6.1-terra`; override it with `KINISI_OPENAI_MODEL` if desired. API use is billed separately and may require available credits. Never commit or share the key in chat.
+Open **Forecast** or a suggested session in **Week**. Review the exercises, adjust loads or individual reps, and swap or remove movements. Accepting creates a prepared workout with all sets unchecked. Dismissing the preview writes nothing.
 
-Before each request, review and edit the displayed question and training context and explicitly check the consent box. The preview includes the past 14 days of lift sets and Garmin activity summaries, plus the next seven days of plans. Food entries and activity and plan notes are excluded unless you add them yourself. The suggestion is an editable draft and does not modify plans or workouts. Requests set `store: false`; OpenAI's default abuse-monitoring retention can still apply. No live API request has been verified yet.
+The forecast runs locally without an API key. It starts with Monday, Tuesday, Thursday and Friday, then ranks recurring training days using up to 12 weeks of logged workouts. Completed sessions supply upper, lower and full-body templates. Unrecognized lifts and limited history may lead to starter templates. Existing workouts, plans and Garmin strength sessions reserve their dates. Garmin recovery metrics are not used.
+
+After all sets for an exercise in its most recent session hit the top of the range at the same positive load, the default increase is 10 lb for barbells and 5 lb for recognized dumbbell, cable and machine exercises. Ranges default to 6–8 for compound lifts, 8–12 for machines and cables, and 10–15 for isolation exercises. All recorded sets count toward this check, including warm-ups. Mixed loads, incomplete sessions, kg and unknown equipment do not trigger an automatic increase. Review targets before accepting.
+
+The legacy coach API remains separate. The forecast never calls it.
 
 ## Strength workouts
 
@@ -59,6 +63,10 @@ Save exercises and optional target reps and weights before training. Mark each s
 
 ## Exercise catalog and muscle targets
 
-Search exercises by name or muscle and filter by category when logging a lift; custom names remain available. The week and month views summarize the primary muscle targets of catalog-linked sets. Diagrams approximate the listed targets, not muscle activation, and may omit some targets. Custom and older sets without a catalog selection are not classified. A set may count toward more than one muscle.
+Search exercises by name or muscle and filter by category when logging a lift; custom names remain available. The week and month views summarize the primary muscle targets of catalog-linked sets. Diagrams approximate the listed targets, not muscle activation, and may omit some targets. For custom entries, a short list of recognized exercise names supplies estimated targets. Other unclassified exercises appear under Target details. A set may count toward more than one muscle.
 
 The catalog is derived from [OpenExerciseDB](https://github.com/rfivesix/OpenExerciseDB), licensed CC BY-SA 4.0; its attribution and license are in `internal/catalog/data`. Diagrams use paths from [Body Muscles](https://github.com/vulovix/body-muscles), licensed Apache 2.0; its notice and license are in `internal/web/static`.
+
+## Workout editor browser test
+
+With Google Chrome installed and frontend dependencies available via `npm ci --prefix frontend`, run `go test -count=1 -tags browser ./internal/web -run TestWorkoutBrowser`. The test starts its own temporary server and SQLite database.

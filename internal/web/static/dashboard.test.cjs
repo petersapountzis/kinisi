@@ -18,3 +18,11 @@ test('prepared and partial sets do not count as completed work',()=>{
  assert.equal(totals([{sets:[{reps:8,weight:50,unit:'lb',completed:false}]}],[]).sets,0);
  assert.equal(activityDays([{date:'2026-12-01',sets:[{reps:8,weight:50,completed:false}]}],[]).size,0);
 });
+test('paired dumbbell volume follows the recorded weight convention',()=>{
+ const sets=[
+  {exercise:'Bulgarian Split Squat with Dumbbells',weight:120,reps:6,unit:'lb'},
+  {exercise:'Dumbbell Bench Press',weight:65,reps:9,unit:'lb'},
+  {exercise:'Dumbbell Bench Press',weight:65,reps:9,unit:'lb',completed:false}
+ ];
+ assert.equal(totals([{sets}],[]).volume,120*6+2*65*9);
+});

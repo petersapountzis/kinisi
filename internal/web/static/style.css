@@ -32,5 +32,113 @@ button,input,select{min-height:44px}.bottom-nav{bottom:max(18px,env(safe-area-in
 @media(max-width:390px){.summary{gap:7px}.summary strong{font-size:1rem}.summary span{font-size:.66rem}}
 .muscle-section .body-map svg{height:110px}.muscle-section .body-map{width:70px}.muscle-section .body-maps{margin:3px 0}.muscle-section>.hint{font-size:.72rem}.muscle-details summary{font-size:.78rem;color:#315fba;cursor:pointer;padding:4px 0}#muscle-status{margin:5px 0;font-size:.73rem}
 .calendar-legend{display:flex;align-items:center;gap:6px;font-size:.72rem;color:#536278}.legend-cell{width:10px;height:10px;display:inline-block;border-radius:2px;background:#e2e7ee}.legend-cell[data-level="1"]{background:#9cb7d9}.legend-cell[data-level="2"]{background:#5683bd}.legend-cell[data-level="3"]{background:#294f8e}
-.calendar-details summary{font-size:.78rem;color:#315fba;cursor:pointer}.calendar-details ul{max-height:180px;overflow:auto;padding-left:20px;color:#536278;font-size:.78rem;line-height:1.7}
-.set-row{grid-template-columns:40px minmax(0,1fr) minmax(0,1fr) 66px 50px 40px}.set-done{align-items:center;justify-content:center;gap:2px;font-size:.65rem;min-height:44px}.set-done input{width:22px;min-width:22px;height:22px;min-height:22px;margin:0;padding:0}.set-done span{line-height:1}.set-row .remove-set{min-width:40px}@media(max-width:390px){.set-row{grid-template-columns:32px minmax(0,1fr) minmax(0,1fr) 58px 44px 36px;gap:3px}.set-row input,.set-row select{padding-left:5px;padding-right:5px}.set-row .remove-set{min-width:36px}}
+
+
+/* Keep the save action in reach while the workout scrolls independently. */
+#editor { padding: 0; overflow: hidden; }
+#workout-form {
+  --gutter: clamp(12px, 4vw, 24px);
+  display: flex;
+  flex-direction: column;
+  max-height: min(90dvh, 960px);
+}
+.workout-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--gutter);
+  scroll-padding-block: 16px;
+}
+.workout-footer {
+  padding: 12px var(--gutter) max(12px, env(safe-area-inset-bottom));
+  background: white;
+  border-top: 1px solid #dce2eb;
+}
+.workout-footer .actions { margin: 0; gap: 8px; }
+.workout-footer #form-error:not(:empty) { margin: 0 0 10px; }
+#save-state { margin-left: auto; color: #536278; font-size: .78rem; }
+.workout-footer .primary { min-width: 28%; background: #2858b2; border: none; }
+.workout-footer button:disabled { opacity: .6; }
+#set-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #263d68;
+  font-size: .88rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+#set-progress:not(:empty)::before {
+  content: "";
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: conic-gradient(#2858b2 var(--progress, 0%), #e4eaf4 0);
+  mask: radial-gradient(closest-side, transparent 64%, black 69%);
+}
+#editor .set-row {
+  grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1.2fr) 60px 44px 44px;
+  gap: 6px;
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+  margin: 12px 0;
+}
+.set-row .set-label { align-self: end; line-height: 44px; text-align: center; }
+.set-row .remove-set { background: transparent; }
+.set-done { align-items: center; cursor: pointer; }
+.set-done input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  background: #edf2fa;
+  border: none;
+  color: #526b97;
+}
+.set-done input::after {
+  content: "";
+  width: 7px;
+  height: 14px;
+  border: solid currentColor;
+  border-width: 0 2.5px 2.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.set-done input:checked { background: #2858b2; color: white; }
+.set-row:has(:checked[type=checkbox]) .set-label { color: #2858b2; }
+#editor :focus-visible { outline: 2px solid #2858b2; outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .set-done input { transition: background-color 140ms ease-out, color 140ms ease-out; }
+  .set-done input:checked::after { animation: mark-set 210ms cubic-bezier(.2,.85,.35,1.3); }
+  @keyframes mark-set { from { transform: translateY(-2px) rotate(45deg) scale(.45); } }
+}
+@media (max-width: 700px) {
+  #workout-form { max-height: calc(100dvh - 20px); }
+  #editor .exercise-card { padding: 12px; }
+  #editor .set-row { gap: 3px; grid-template-columns: 34px minmax(0,1fr) minmax(0,1.22fr) 54px 44px 40px; }
+  .set-row input, .set-row select { padding-inline: 4px; }
+  .set-row input[type=number] { appearance: textfield; }
+  .set-row input::-webkit-inner-spin-button { appearance: none; }
+}
+.set-done input:not(:checked)::after {
+  width: 17px;
+  height: 17px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  transform: none;
+}
+#editor .set-row:not(:first-child) label { font-size: 0; gap: 0; }
+#editor .set-row:not(:first-child) label span { display: none; }
+#editor .set-row :is(input, select) { font-size: 16px; font-weight: 500; }
+#editor .set-row label { text-align: center; }
+#editor .set-row input[type=number] { text-align: center; }
+#editor .set-row:has(input:checked) input[type=number] { background: #eff5ff; border-color: #c3d6f6; }
+@media (max-width: 410px) {
+  #editor { width: 100%; max-width: 100%; max-height: 100dvh; border-radius: 0; }
+  #workout-form { max-height: 100dvh; --gutter: 10px; }
+  #editor .set-row { margin-inline: -6px; grid-template-columns: 31px minmax(0,1fr) minmax(0,1.3fr) 49px 44px 36px; }
+  #editor .remove-set { min-width: 36px; }
+  #editor .exercise-card { padding: 10px; }
+}
