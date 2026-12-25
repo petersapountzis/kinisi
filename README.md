@@ -6,8 +6,6 @@ Kinisi is an experimental iPhone training log for people who lift and run. Plan 
 | :---: | :---: | :---: |
 | ![Weekly view suggesting an upper-body session based on recent Saturdays](docs/screenshots/training.png) | ![Leg day with weights, reps and completion controls for each set](docs/screenshots/workout.png) | ![Monthly chart of estimated one-rep max for the barbell bent-over row](docs/screenshots/progress.png) |
 
-*Captured on an iPhone 16 simulator with sample training data.*
-
 ## Training with Kinisi
 
 - **Plan around your routine.** Set weekly goals for lifts, runs or mileage. Kinisi looks for patterns in your history and suggests sessions you can review before starting.
