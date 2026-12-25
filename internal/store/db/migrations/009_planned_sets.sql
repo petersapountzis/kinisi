@@ -7,7 +7,6 @@ CREATE TABLE sets_new (
   reps INTEGER,
   weight REAL,
   unit TEXT NOT NULL,
-  completed INTEGER NOT NULL DEFAULT 1 CHECK (completed IN (0, 1)),
   exercise_id TEXT
 );
 INSERT INTO sets_new(id, workout_id, position, exercise, reps, weight, unit, exercise_id)

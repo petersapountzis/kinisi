@@ -74,7 +74,7 @@ func TestMigrateExistingDatabase(t *testing.T) {
 		t.Fatalf("legacy data: %+v %v", got, err)
 	}
 	var version int
-	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 9 {
+	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 10 {
 		t.Fatalf("migration version: %d %v", version, err)
 	}
 }
@@ -174,5 +174,44 @@ func TestCompletedSetRequiresBothValues(t *testing.T) {
 	workout := training.Workout{Date: "2026-12-24", Title: "Upper", Sets: []training.Set{{Exercise: "Bench", Reps: ptr(8), Unit: "lb", Completed: ptr(true)}}}
 	if err = db.Save(ctx, &workout); err == nil {
 		t.Fatal("expected completed set without weight to be rejected")
+	}
+}
+
+func TestVersionNineSetCompletion(t *testing.T) {
+	for _, variant := range []string{"missing", "present"} {
+		t.Run(variant, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "v9.db")
+			db, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			script := `INSERT INTO workouts(id,date,title) VALUES(1,'2026-12-23','Existing');
+				INSERT INTO sets(workout_id,position,exercise,reps,weight,unit,completed)
+				VALUES (1,0,'Squat',5,100,'lb',1),(1,1,'Squat',NULL,NULL,'lb',0),(1,2,'Squat',5,100,'lb',0);
+				PRAGMA user_version = 9;`
+			if variant == "missing" {
+				script += "ALTER TABLE sets DROP COLUMN completed;"
+			}
+			if _, err = db.db.Exec(script); err != nil {
+				t.Fatal(err)
+			}
+			if err = db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			db, err = Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			got, err := db.List(context.Background(), "2026-12-21", "2026-12-27")
+			if err != nil || len(got) != 1 || len(got[0].Sets) != 3 {
+				t.Fatalf("workouts: %v, %v", got, err)
+			}
+			for i, want := range []bool{true, false, variant == "missing"} {
+				if done := got[0].Sets[i].Completed; done == nil || *done != want {
+					t.Errorf("set %d: expected completed=%t", i, want)
+				}
+			}
+		})
 	}
 }

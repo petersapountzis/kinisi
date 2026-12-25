@@ -48,7 +48,16 @@ func Migrate(ctx context.Context, conn *sql.DB) error {
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, string(script)); err == nil {
+		// Both variants of version 9 shipped during development. Preserve
+		// explicit Done values on databases that already have the column.
+		var alreadyApplied bool
+		if number == 10 {
+			err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sets') WHERE name = 'completed')").Scan(&alreadyApplied)
+		}
+		if err == nil && !alreadyApplied {
+			_, err = tx.ExecContext(ctx, string(script))
+		}
+		if err == nil {
 			_, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", number))
 		}
 		if err != nil {
