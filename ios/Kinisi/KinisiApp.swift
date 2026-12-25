@@ -108,10 +108,16 @@ private struct RootView: View {
             }
             .sheet(item: $store.sheet) { item in
                 switch item {
-                case .workout(let w): WorkoutEditor(workout:w)
+                case .workout(let w):
+                    if w.id > 0 && w.date < Day.key() {
+                        SessionRecap(workoutID: w.id)
+                    } else { WorkoutEditor(workout: w) }
                 case .suggestion(let s): WorkoutEditor(workout:Workout(date:s.date,title:s.title),suggestion:s)
                 case .settings: SettingsView()
-                case .activity(let a): LogForm(activity:a)
+                case .activity(let a):
+                    if a.localDay < Day.key() {
+                        SessionRecap(activityID: a.activityId)
+                    } else { LogForm(activity: a) }
                 case .plan(let p): LogForm(plan:p)
                 }
             }
@@ -204,6 +210,162 @@ private struct LogForm: View {
                 else if let plan { try await store.write(id == 0 ? "POST" : "PUT",route,plan) }
                 dismiss()
             } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+private struct SessionRecap: View {
+    var workoutID: Int64? = nil
+    var activityID: Int64? = nil
+    @EnvironmentObject private var store: KinisiStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing = false
+
+    private var workout: Workout? {
+        guard let workoutID else { return nil }
+        return store.workouts.first { $0.id == workoutID }
+    }
+
+    private var activity: Activity? {
+        guard let id = activityID ?? workout?.garminActivityId else { return nil }
+        return store.activities.first { $0.activityId == id }
+    }
+
+    private func metric(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(value).font(.title2.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
+            Text(label).font(.caption).foregroundStyle(Color.muted)
+        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+    }
+
+    private func heading(_ title: String, day: String, running: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(Day.formatter.date(from: day)?.formatted(.dateTime.weekday(.wide).month().day().year()) ?? day,
+                  systemImage: running ? "figure.run" : "dumbbell.fill")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(running ? Color.gold : Color.iris)
+            Text(title).font(.largeTitle.bold()).tracking(-1)
+        }
+    }
+
+    private func strength(_ lift: Workout) -> some View {
+        let done = lift.sets.filter(\.completed)
+        let groups = Dictionary(grouping: lift.sets, by: \.exercise)
+        let names = lift.sets.map(\.exercise).reduce(into: [String]()) { names, name in
+            if !names.contains(name) { names.append(name) }
+        }
+        return VStack(alignment: .leading, spacing: 20) {
+            HStack {
+                metric("Lb lifted", Int(done.reduce(0) { $0 + $1.volumePounds }.rounded()).formatted())
+                metric("Sets done", done.count == lift.sets.count ? "\(done.count)" : "\(done.count)/\(lift.sets.count)")
+                metric("Reps", done.reduce(0) { $0 + ($1.reps ?? 0) }.formatted())
+            }.padding(18).background(Color.iris.opacity(0.11), in: RoundedRectangle(cornerRadius: 20))
+            if let linked = activity { garmin(linked) }
+            if !names.isEmpty {
+                Text("Exercises").font(.title3.bold())
+                VStack(spacing: 0) {
+                    ForEach(names, id: \.self) { name in
+                        if name != names.first { Divider() }
+                        RecapExercise(name: name, sets: groups[name] ?? [])
+                    }
+                }.padding(.horizontal, 16).background(Color.panel, in: RoundedRectangle(cornerRadius: 20))
+            }
+            if !done.isEmpty { progressAnatomy([lift], exercises: store.exercises) }
+        }
+    }
+
+    private func garmin(_ a: Activity) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), alignment: .leading, spacing: 14) {
+                if let seconds = a.duration, seconds > 0 {
+                    metric("Time", Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond)))
+                }
+                if a.miles > 0 {
+                    metric("Miles", a.miles.formatted(.number.precision(.fractionLength(2))))
+                    if a.running, let seconds = a.duration, seconds > 0 {
+                        metric("Pace / mi", Duration.seconds(seconds / a.miles).formatted(.time(pattern: .minuteSecond)))
+                    }
+                }
+                if let hr = a.averageHR { metric("Avg bpm", String(Int(hr.rounded()))) }
+                if let peak = a.maxHR { metric("Peak bpm", String(Int(peak.rounded()))) }
+                if let gain = a.elevationGain, gain > 0 { metric("Gain (ft)", Int((gain * 3.28084).rounded()).formatted()) }
+            }
+            if let estimate = WeeklyPlan.runEstimate(for: a, history: store.activities) {
+                DisclosureGroup(estimate.label) {
+                    Text(estimate.reason).font(.subheadline).foregroundStyle(Color.muted)
+                }
+            }
+            if !a.notes.isEmpty { Text(a.notes).font(.body) }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let lift = workout {
+                        heading(lift.title, day: lift.date, running: false)
+                        strength(lift)
+                    } else if let a = activity {
+                        heading(a.activityName, day: a.localDay, running: a.running)
+                        garmin(a)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+            }
+            .foregroundStyle(Color.ink).background(Color.paper)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true } }
+            }
+        }
+        .sheet(isPresented: $editing, onDismiss: {
+            if workoutID != nil && workout == nil { dismiss() }
+        }) {
+            if let lift = workout { WorkoutEditor(workout: lift) }
+            else if let a = activity { LogForm(activity: a) }
+        }
+    }
+}
+
+private struct RecapExercise: View {
+    let name: String
+    let sets: [LiftSet]
+
+    private func load(_ set: LiftSet) -> String {
+        guard let weight = set.weight else { return "—" }
+        if weight == 0 { return "Bodyweight" }
+        return weight.formatted() + " " + set.unit + (set.perHand ? " each" : "")
+    }
+
+    private var summary: String {
+        let done = sets.filter(\.completed)
+        guard let first = done.first else { return "No completed sets" }
+        let reps = done.compactMap(\.reps)
+        if done.allSatisfy({ $0.weight == first.weight && $0.unit == first.unit }) {
+            let counts = Set(reps).count == 1 ? "\(done.count) × \(first.reps ?? 0)" : reps.map(String.init).joined(separator: " · ")
+            return counts + " reps   /   " + load(first)
+        }
+        return "\(done.count) sets   /   \(reps.reduce(0, +)) reps"
+    }
+
+    var body: some View {
+        DisclosureGroup {
+            ForEach(sets.indices, id: \.self) { i in
+                let set = sets[i]
+                HStack {
+                    Text("Set \(i + 1)").foregroundStyle(Color.muted)
+                    Spacer()
+                    if set.completed {
+                        Text("\(set.reps ?? 0) × " + load(set))
+                        if let rir = set.rir { Text("\(rir == 5 ? "5+" : String(rir)) RIR").foregroundStyle(Color.iris) }
+                    } else { Text("Not completed").foregroundStyle(Color.muted) }
+                }.font(.footnote.monospacedDigit()).padding(.vertical, 4)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.headline)
+                Text(summary).font(.subheadline.monospacedDigit()).foregroundStyle(Color.muted)
+            }.padding(.vertical, 12)
         }
     }
 }
