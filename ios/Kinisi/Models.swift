@@ -1,3 +1,5 @@
+import Foundation
+#if canImport(UIKit)
 import SwiftUI
 
 extension Color {
@@ -15,16 +17,16 @@ extension Color {
     static let gold = pair(0x96601B, 0xE6BD78)
 }
 
+#endif
 enum DashboardMode: Hashable { case week, month, forecast }
 enum Sheet: Identifiable {
-    case workout(Workout), suggestion(Suggestion), activity(Activity), plan(Plan), food(Food), settings
+    case workout(Workout), suggestion(Suggestion), activity(Activity), plan(Plan), settings
     var id: String {
         switch self {
         case .workout(let w): "workout-\(w.id)"
         case .suggestion(let s): "suggestion-\(s.date)"
         case .activity(let a): "activity-\(a.id)"
         case .plan(let p): "plan-\(p.id)"
-        case .food(let f): "food-\(f.id)"
         case .settings: "settings"
         }
     }
@@ -55,6 +57,7 @@ struct LiftSet: Codable, Equatable {
     var weight: Double? = nil
     var unit = "lb"
     var completed = false
+    var rir: Int? = nil
 }
 struct ActivityType: Codable, Equatable { var typeKey: String }
 struct Activity: Codable, Equatable, Identifiable {
@@ -68,11 +71,6 @@ struct Plan: Codable, Equatable, Identifiable {
     var id: Int64 = 0
     var date, title: String
     var kind = "strength", status = "planned", notes = ""
-}
-struct Food: Codable, Equatable, Identifiable {
-    var id: Int64 = 0
-    var date, description: String
-    var proteinG: Double? = nil
 }
 struct Muscle: Codable, Equatable { var id, name, role, group: String }
 struct Exercise: Codable, Equatable, Identifiable {

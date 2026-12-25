@@ -1,0 +1,362 @@
+import Foundation
+
+extension Activity {
+    var running: Bool { activityType.typeKey.lowercased().contains("run") }
+    var strength: Bool { ["strength_training", "fitness_equipment"].contains(activityType.typeKey) }
+    var localDay: String { String(startTimeLocal.prefix(10)) }
+    var miles: Double { max(0, distance ?? 0) / 1609.344 }
+}
+
+extension Plan {
+    // Preserve the existing plan schema and make mileage readable on the web.
+    var plannedMiles: Double? {
+        guard kind == "run", let match = title.range(of: #"(?i)\b[0-9]+(?:[.,][0-9]+)?\s*mi(?:les?)?\b"#, options: .regularExpression)
+        else { return nil }
+        let digits = title[match].prefix { $0.isNumber || $0 == "." || $0 == "," }
+        return Double(String(digits).replacingOccurrences(of: ",", with: "."))
+    }
+}
+
+struct RunEstimate {
+    enum Kind { case easy, intervals, long, unknown }
+    let kind: Kind
+    let label: String
+    let reason: String
+
+    static let unknown = RunEstimate(kind: .unknown, label: "Run",
+        reason: "The summary alone doesn’t identify the workout type.")
+
+    static func named(_ title: String) -> RunEstimate? {
+        let text = title.lowercased().replacingOccurrences(of: "_", with: " ")
+        let reason = "Estimated from the workout name. Splits aren’t available."
+        if text.contains("interval") || text.contains("repeats") || text.contains("fartlek") ||
+            text.range(of: #"\b\d+\s*[x×]\s*\d+"#, options: .regularExpression) != nil {
+            return RunEstimate(kind: .intervals, label: "Likely intervals", reason: reason)
+        }
+        if text.contains("long run") || text.contains("long distance") {
+            return RunEstimate(kind: .long, label: "Likely long", reason: reason)
+        }
+        if text.contains("easy") || text.contains("recovery") {
+            return RunEstimate(kind: .easy, label: "Likely easy", reason: reason)
+        }
+        return nil
+    }
+}
+
+private func median(_ values: [Double]) -> Double {
+    let sorted = values.filter { $0.isFinite && $0 > 0 }.sorted()
+    guard !sorted.isEmpty else { return 0 }
+    return (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
+}
+
+private struct RunProfile {
+    let distances: [Double]
+    let typical: Double
+    let longThreshold: Double
+    private let usualPace, usualHR, usualPeak: Double
+
+    init(_ runs: [Activity]) {
+        distances = runs.map(\.miles).filter { $0.isFinite && $0 > 0 }.sorted()
+        typical = median(distances)
+        longThreshold = distances.count >= 4 ? max(typical * 1.35, typical + 1) : .infinity
+        let paces = runs.compactMap { run -> Double? in
+            guard let time = run.duration, time > 0, run.miles > 0 else { return nil }
+            return time / run.miles
+        }
+        let rates = runs.compactMap(\.averageHR).filter { $0 > 0 }
+        let peaks = runs.compactMap(\.maxHR).filter { $0 > 0 }
+        usualPace = paces.count >= 4 ? median(paces) : 0
+        usualHR = rates.count >= 4 ? median(rates) : 0
+        usualPeak = peaks.count >= 4 ? median(peaks) : 0
+    }
+
+    func classify(_ run: Activity) -> RunEstimate {
+        let name = RunEstimate.named(run.activityName + " " + run.activityType.typeKey)
+        if let name, name.kind == .intervals || name.kind == .long { return name }
+        if run.miles >= longThreshold {
+            return RunEstimate(kind: .long, label: "Likely long",
+                reason: String(format: "%.1f mi compared with your usual %.1f mi over the preceding eight weeks.", run.miles, typical))
+        }
+        if let name { return name }
+        guard run.miles > 0, let duration = run.duration, duration > 0, usualPace > 0,
+              let rate = run.averageHR, rate > 0, usualHR > 0 else { return .unknown }
+        let pace = duration / run.miles
+        if pace >= usualPace && rate <= usualHR * 0.95 {
+            return RunEstimate(kind: .easy, label: "Likely easy",
+                reason: "Lower average heart rate at your usual pace or slower.")
+        }
+        if let peak = run.maxHR, usualPeak > 0, peak > usualPeak * 1.04,
+           peak - rate >= 30, pace < usualPace {
+            return RunEstimate(kind: .intervals, label: "Possible intervals",
+                reason: "Faster pace and an unusually high heart rate peak. Splits would be needed to confirm intervals.")
+        }
+        return .unknown
+    }
+}
+
+// Compare like units within each sport before averaging their relative changes.
+// Use counts for an entire sport when some sessions lack miles or set records.
+private struct TrainingLoad {
+    var summary = "No sessions"
+    var detail = "No runs or lifts logged in the last seven days."
+    var elevated = false
+
+    init(activities: [Activity], workouts: [Workout], boundaries: [String], today: String) {
+        let recent = activities.filter { $0.localDay >= boundaries.last! && $0.localDay <= today }
+        let runs = recent.filter(\.running)
+        let lifts = workouts.filter { $0.date >= boundaries.last! && $0.date <= today && $0.sets.contains(where: \.completed) }
+        let linked = Set(lifts.compactMap(\.garminActivityId))
+        let gym = recent.filter { $0.strength && !linked.contains($0.activityId) }
+        let byDistance = runs.allSatisfy { $0.miles > 0 }
+        func bucket(_ date: String) -> Int { boundaries.firstIndex { date >= $0 }! }
+        var running = Array(repeating: 0.0, count: 5)
+        var lifting = running
+        for run in runs { running[bucket(run.localDay)] += byDistance ? run.miles : 1 }
+        for workout in lifts {
+            lifting[bucket(workout.date)] += gym.isEmpty ? Double(workout.sets.filter(\.completed).count) : 1
+        }
+        for activity in gym { lifting[bucket(activity.localDay)] += 1 }
+        guard running[0] + lifting[0] > 0 else { return }
+        func countText(_ count: Double, _ label: String) -> String {
+            "\(Int(count)) \(label)" + (count == 1 ? "" : "s")
+        }
+        let runText = byDistance ? String(format: "%.1f mi", running[0]) : countText(running[0], "run")
+        let liftText = countText(lifting[0], gym.isEmpty ? "set" : "lift")
+        let totals = runText + " · " + liftText
+        let sports = [running, lifting].filter { $0.contains(where: { $0 > 0 }) }
+        // Avoid treating weeks before the first logged workout as rest weeks.
+        let weeks = sports.compactMap { $0.lastIndex(where: { $0 > 0 }) }.min() ?? 0
+        guard weeks >= 2, sports.allSatisfy({ $0.dropFirst().prefix(weeks).filter { $0 > 0 }.count >= 2 }) else {
+            summary = "Learning baseline"
+            detail = totals + ". Log each sport in at least two prior weeks for a comparison."
+            return
+        }
+        let ratios = sports.map { $0[0] * Double(weeks) / $0.dropFirst().prefix(weeks).reduce(0, +) }
+        let ratio = ratios.reduce(0, +) / Double(ratios.count)
+        elevated = ratio > 1.2
+        let change = ((ratio - 1) * 100).rounded()
+        summary = change == 0 ? "At usual volume" : String(format: "%+.0f%% vs usual", change)
+        detail = totals + " vs the prior \(weeks) weeks." + (sports.count == 2 ? " Both sports count equally." : "")
+    }
+}
+
+private func usesLegs(_ title: String, _ exercises: [String] = []) -> Bool {
+    let text = ([title] + exercises).joined(separator: " ").lowercased()
+    return title.lowercased() == "full" || ["lower", "legs", "full body", "full-body", "fullbody", "squat", "deadlift", "lunge",
+            "leg press", "leg curl", "leg extension", "hip thrust", "rdl", "bss", "glute", "hamstring"]
+        .contains { text.contains($0) }
+}
+
+struct WeeklyPlan {
+    let loadSummary, loadDetail: String
+    private let runningHistory: [Activity]
+
+    func runEstimate(for activity: Activity) -> RunEstimate? {
+        Self.runEstimate(for: activity, history: runningHistory)
+    }
+
+    static func runEstimate(for activity: Activity, history: [Activity]) -> RunEstimate? {
+        guard activity.running else { return nil }
+        guard let date = Day.formatter.date(from: activity.localDay),
+              let start = Calendar(identifier: .gregorian).date(byAdding: .day, value: -56, to: date)
+        else { return .unknown }
+        let earliest = Day.key(start)
+        let day = activity.localDay
+        let prior = history.filter { $0.localDay >= earliest && $0.localDay < day && $0.running }
+        return RunProfile(prior).classify(activity)
+    }
+
+    var miles = 0.0
+    var runs = 0
+    var lifts = 0
+    var suggestions: [Suggestion] = []
+    var routes: [String: Plan] = [:]
+    var message = ""
+
+    init(today: Date, activities: [Activity], workouts: [Workout], plans: [Plan],
+         forecast: [Suggestion], mileGoal: Double, runGoal: Int, liftGoal: Int) {
+        let cal = Calendar(identifier: .gregorian)
+        let index = (cal.component(.weekday, from: today) + 5) % 7
+        func key(_ i: Int) -> String {
+            Day.key(cal.date(byAdding: .day, value: i - index, to: today)!)
+        }
+        let keys = (0...7).map(key)
+        let week = Set(keys.prefix(7))
+        let now = keys[index]
+        runningHistory = activities.filter { $0.running && $0.localDay <= now }
+        let load = TrainingLoad(activities: activities, workouts: workouts,
+                                boundaries: (0...4).map { key(index - 6 - 7 * $0) }, today: now)
+        loadSummary = load.summary
+        loadDetail = load.detail
+        let logged = activities.filter { week.contains($0.localDay) && $0.localDay <= now }
+        let actual = logged.filter(\.running)
+        runs = actual.count
+        miles = actual.reduce(0) { $0 + $1.miles }
+        let sessions = workouts.filter { week.contains($0.date) }
+        let completed = sessions.filter { $0.date <= now && $0.sets.contains(where: \.completed) }
+        let linked = Set(completed.compactMap(\.garminActivityId))
+        let gym = logged.filter { $0.strength && !linked.contains($0.activityId) }
+        lifts = completed.count + gym.count
+        let scheduled = plans.filter { week.contains($0.date) && $0.status != "skipped" && $0.date >= now }
+        let lifted = Set(completed.map(\.date) + gym.map(\.localDay))
+        let reserved = Set(scheduled.filter { $0.kind == "strength" }.map(\.date)
+            + sessions.filter { $0.date >= now && !$0.sets.isEmpty }.map(\.date)).subtracting(lifted)
+        let historyStart = key(index - 56)
+        let history = runningHistory.filter { $0.localDay >= historyStart && $0.localDay < now }
+        let profile = RunProfile(history)
+        let typical = profile.typical
+        let runDays = Set(actual.map(\.localDay))
+        let bookings = scheduled.filter { $0.kind == "run" && !runDays.contains($0.date) }
+
+        let overdue = plans.filter { week.contains($0.date) && $0.date < now && $0.status == "planned" }
+        let missedRun = overdue.contains { $0.kind == "run" && !runDays.contains($0.date) }
+        let missedLifts = overdue.filter { $0.kind == "strength" && !lifted.contains($0.date) }.map(\.title)
+            + sessions.filter { $0.date < now && !$0.sets.isEmpty && !lifted.contains($0.date) }.map(\.title)
+        let skipped = Set(plans.filter { $0.status == "skipped" }.map(\.date))
+
+        // Include Sunday/Monday neighbors, even when a weekly goal resets.
+        let yesterday = key(index - 1)
+        let upcoming = plans.filter {
+            $0.status != "skipped" && ($0.date >= now || ($0.date == yesterday && $0.status == "completed"))
+        }
+        var hardDays = Set<String>()
+        for plan in upcoming where plan.kind == "run" {
+            let kind = RunEstimate.named(plan.title)?.kind
+            if kind == .long || kind == .intervals || (plan.plannedMiles ?? 0) >= profile.longThreshold {
+                hardDays.insert(plan.date)
+            }
+        }
+        for run in runningHistory where run.localDay >= yesterday {
+            let kind = runEstimate(for: run)?.kind
+            if kind == .long || kind == .intervals { hardDays.insert(run.localDay) }
+        }
+        let fixedLifts = workouts.filter {
+            $0.date >= yesterday && ($0.date >= now || $0.sets.contains(where: \.completed))
+        }
+        let plannedLifts = upcoming.filter { $0.kind == "strength" }
+        let gymDays = activities.filter { $0.strength && $0.localDay >= yesterday }
+        var legDays = Set(fixedLifts.filter { usesLegs($0.title, $0.sets.map(\.exercise)) }.map(\.date))
+        legDays.formUnion(plannedLifts.filter { usesLegs($0.title) }.map(\.date))
+        legDays.formUnion(gymDays.filter { usesLegs($0.activityName) }.map(\.localDay))
+        let fixedDays = Set(fixedLifts.map(\.date) + plannedLifts.map(\.date) + gymDays.map(\.localDay))
+        let horizon = (index...(index + 6)).map(key)
+        var busy = fixedDays.union(upcoming.map(\.date)).union(skipped)
+        busy.formUnion(activities.filter { $0.localDay >= now }.map(\.localDay))
+        let adjacent = { (day: String, days: Set<String>) -> Bool in
+            guard let offset = horizon.firstIndex(of: day) else { return false }
+            return days.contains(key(index + offset - 1)) || days.contains(key(index + offset + 1))
+        }
+        let forecastDays = Set(forecast.map(\.date))
+        var slots = liftGoal == 0 ? 7 : max(0, liftGoal - lifts - reserved.count)
+        var movedMissed = false
+        for var lift in forecast.sorted(by: { $0.date < $1.date }) where lift.date >= now {
+            let inWeek = week.contains(lift.date)
+            guard (!inWeek || slots > 0), !skipped.contains(lift.date), !fixedDays.contains(lift.date) else { continue }
+            let legs = usesLegs(lift.title, lift.exercises.map(\.exercise))
+            let nearHardDay = legs && adjacent(lift.date, hardDays)
+            let conflicts = busy.contains(lift.date) || nearHardDay
+            let missed = inWeek && !movedMissed && missedLifts.contains { usesLegs($0) == legs }
+            if conflicts || missed {
+                // Only move a forecast, never a saved session. Avoid creating
+                // new back-to-back lifts when changing the learned rotation.
+                let otherDays = forecastDays.subtracting([lift.date]).union(fixedDays).union(suggestions.map(\.date))
+                let open = horizon.filter { day in
+                    week.contains(day) == inWeek && !busy.contains(day) && !otherDays.contains(day)
+                        && !adjacent(day, otherDays) && (!legs || !adjacent(day, hardDays))
+                }
+                if let day = open.first, conflicts || day < lift.date {
+                    lift.date = day
+                    if missed { movedMissed = true }
+                    let context = nearHardDay
+                        ? "Moved to leave room around a longer or harder run. " : "Moved to an open training day. "
+                    lift.reason = (missed ? "Adjusted after a missed lift. " : context) + lift.reason
+                } else if conflicts {
+                    continue
+                }
+            }
+            if inWeek { slots -= 1 }
+            suggestions.append(lift)
+            busy.insert(lift.date)
+            if legs { legDays.insert(lift.date) }
+        }
+        suggestions.sort { $0.date < $1.date }
+        guard runGoal > 0 || mileGoal > 0 else { return }
+        let unallocated = max(0, mileGoal - miles)
+        let target = runGoal > 0 ? runGoal : min(7, Int(ceil(mileGoal / max(1, typical == 0 ? 3 : typical))))
+        let left = max(0, target - runs - bookings.count)
+        let unknown = bookings.filter { $0.plannedMiles == nil }.count
+        let budget = max(0, unallocated - bookings.compactMap(\.plannedMiles).reduce(0,+))
+        let share = budget / Double(max(1, left + unknown))
+        if mileGoal > 0 && unallocated < 0.05 {
+            message = "Mileage goal reached."
+            return
+        }
+        if left == 0 || (mileGoal > 0 && budget < 0.05) {
+            message = bookings.isEmpty ? "Run goal reached." : "Your remaining runs are on the calendar."
+            return
+        }
+        let candidates = (index..<7).filter { !busy.contains(keys[$0]) }
+        let prior = Set(history.map(\.localDay)).union(runDays).union(upcoming.filter { $0.kind == "run" }.map(\.date))
+        let frequency = (0..<7).map { i in (1...8).filter { prior.contains(key(i - 7 * $0)) }.count }
+        let nearLegs = Set(candidates.filter { adjacent(keys[$0], legDays) })
+        let nearHardRun = Set(candidates.filter { adjacent(keys[$0], hardDays) })
+        let longest = profile.distances.last ?? (mileGoal > 0 ? mileGoal / Double(target) : 0)
+        let skippedRun = plans.contains { $0.kind == "run" && $0.status == "skipped" && week.contains($0.date) }
+        let easeBack = missedRun || load.elevated || skippedRun
+        let cap = easeBack && typical > 0 ? typical : longest
+        let longRun = share >= profile.longThreshold && cap >= profile.longThreshold
+        // Score all possible subsets of this week's open days (at most 128).
+        var best = [Int]()
+        var high = Int.min
+        for mask in 0..<(1 << candidates.count) where mask.nonzeroBitCount == min(left, candidates.count) {
+            let days = candidates.indices.filter { mask & (1 << $0) != 0 }.map { candidates[$0] }
+            var score = 0
+            for i in days {
+                score += frequency[i] * 3 - i
+                if days.contains(i - 1) || prior.contains(key(i - 1)) { score -= 18 }
+                if prior.contains(keys[i + 1]) { score -= 18 }
+                if nearLegs.contains(i) { score -= longRun ? 100 : 10 }
+                if nearHardRun.contains(i) { score -= 50 }
+            }
+            if score > high { best = days; high = score }
+        }
+        var remaining = budget
+        var limited = false
+        var hasLongRun = !hardDays.isDisjoint(with: week)
+        for (n, i) in best.enumerated() {
+            let closeToLift = nearLegs.contains(i)
+            let easy = closeToLift || nearHardRun.contains(i) || easeBack || (longRun && hasLongRun)
+            let limit = easy && typical > 0 ? min(cap, typical) : cap
+            // Use the original share as a ceiling. A shorter run never forces
+            // its miles onto a later run, even when only one day is still free.
+            let raw = mileGoal > 0 ? min(share, limit, remaining / Double(left + unknown - n)) : typical
+            let length = (raw * 10).rounded() / 10
+            remaining = max(0, remaining - length)
+            if share > limit + 0.05 { limited = true }
+            let isLong = length >= profile.longThreshold
+            if isLong { hasLongRun = true }
+            var reasons = [frequency[i] > 0 ? "You ran on this weekday in \(frequency[i]) of the last 8 weeks." : "An open day in your schedule."]
+            if missedRun { reasons.append("Adjusted after a missed run.") }
+            else if skippedRun { reasons.append("Kept your skipped run day clear.") }
+            if load.elevated { reasons.append("Your seven-day volume is above your usual range.") }
+            if closeToLift { reasons.append("Keep it easy next to lower-body training.") }
+            else if nearHardRun.contains(i) { reasons.append("Keep it easy next to a longer or harder run.") }
+            else if isLong && !legDays.isEmpty { reasons.append("This longer run leaves a day between running and lower-body training.") }
+            if length > 0 && typical > 0 {
+                reasons.append(String(format: "Your typical run is %.1f mi.", typical))
+            }
+            let style = isLong ? "long run" : easy ? "easy run" : "run"
+            let title = length > 0 ? String(format: "%.1f mi ", length) + style : "Run"
+            routes[keys[i]] = Plan(date: keys[i], title: title, kind: "run", notes: reasons.joined(separator: " "))
+        }
+        if best.count < left {
+            message = "Only \(best.count) of \(left) remaining runs fit on open days."
+        } else if limited {
+            message = "Distances are capped to avoid cramming missed miles into one run."
+        } else if mileGoal > 0 {
+            message = String(format: "%.1f mi left this week", unallocated)
+        } else {
+            message = typical > 0 ? "Based on your median run over eight weeks." : "Choose a distance when you add a run."
+        }
+    }
+}

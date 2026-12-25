@@ -1,0 +1,110 @@
+// swiftc ios/Kinisi/{Models,WeeklyPlan}.swift ios/Tests/WeeklyPlanTests.swift -o /tmp/weekly-tests && /tmp/weekly-tests
+import Foundation
+
+@main
+struct WeeklyPlanTests {
+    static func main() {
+        func activity(_ date: String, _ miles: Double, _ kind: String = "running") -> Activity {
+            Activity(activityId: 12, activityName: "", startTimeLocal: date, notes: "",
+                     activityType: ActivityType(typeKey: kind), distance: miles * 1609.344)
+        }
+        let thursday = "2026-12-24"
+        let history = [activity("2026-12-18", 7), activity("2026-12-21", 4)]
+        func plan(_ activities: [Activity], _ bookings: [Plan] = [], day: String = thursday) -> WeeklyPlan {
+            WeeklyPlan(today: Day.formatter.date(from: day)!, activities: activities,
+                       workouts: [Workout(date: thursday, title: "Upper", garminActivityId: 12,
+                                          sets: [LiftSet(exercise: "Bench", completed: true)])],
+                       plans: bookings, forecast: [Suggestion(date: "2026-12-25", title: "Lower", reason: "", exercises: [])],
+                       mileGoal: 14, runGoal: 3, liftGoal: 1)
+        }
+        let week = plan(history + [activity(thursday, 0, "strength_training")])
+        precondition(week.lifts == 1 && week.suggestions.isEmpty)
+        precondition(week.runs == 1 && week.routes.count == 2)
+        let friday = week.routes["2026-12-25"]!
+        precondition(friday.plannedMiles == 5)
+        let reserved = plan(history, [friday])
+        precondition(reserved.routes.count == 1 && reserved.routes.values.first?.plannedMiles == 5)
+        let synced = plan(history + [activity("2026-12-25", 6)], [friday], day: "2026-12-25")
+        precondition(synced.routes.count == 1 && synced.routes.values.first?.plannedMiles == 4)
+        precondition(plan(history + [activity(thursday, 10)]).routes.isEmpty)
+        let sunday = plan(history, day: "2026-12-27")
+        precondition(sunday.routes.count == 1 && sunday.routes.values.first?.plannedMiles == 5)
+        let monday = "2026-12-21"
+        let tuesday = "2026-12-22"
+        let fridayKey = "2026-12-25"
+        let saturday = "2026-12-26"
+        func hybrid(_ runs: [Activity], on today: String = monday, plans: [Plan] = [],
+                    lifts: [Workout] = [], forecast: [Suggestion] = [], miles: Double = 8) -> WeeklyPlan {
+            WeeklyPlan(today: Day.formatter.date(from: today)!, activities: runs, workouts: lifts,
+                       plans: plans, forecast: forecast, mileGoal: miles, runGoal: 1, liftGoal: 0)
+        }
+        func timed(_ day: String, _ miles: Double, _ seconds: Double, _ avg: Double, _ peak: Double) -> Activity {
+            var run = activity(day, miles)
+            run.duration = seconds
+            run.averageHR = avg
+            run.maxHR = peak
+            return run
+        }
+        let usual = ["2026-11-23", "2026-11-30", "2026-12-07", "2026-12-14"].map {
+            timed($0, 4, 2000, 150, 170)
+        }
+        let summary = hybrid(usual + [activity(monday, 6)])
+        precondition(summary.loadSummary == "+50% vs usual")
+        precondition(summary.runEstimate(for: activity(monday, 6))?.kind == .long)
+        precondition(summary.runEstimate(for: timed(monday, 3, 1800, 140, 165))?.kind == .easy)
+        let possible = summary.runEstimate(for: timed(monday, 3, 1350, 152, 190))
+        precondition(possible?.kind == .intervals && possible?.label == "Possible intervals")
+        precondition(summary.runEstimate(for: activity(monday, 4))?.kind == .unknown)
+        precondition(summary.runEstimate(for: activity(monday, 0, "strength_training")) == nil)
+        precondition(WeeklyPlan.runEstimate(for: activity("2026-11-01", 10), history: usual)?.kind == .unknown)
+        precondition(hybrid([activity(monday, 6)]).loadSummary == "Learning baseline")
+        precondition(hybrid([]).loadSummary == "No sessions")
+        var track = activity(monday, 4)
+        track.activityName = "6 × 400m"
+        precondition(WeeklyPlan.runEstimate(for: track, history: [])?.kind == .intervals)
+
+        let distances = usual + [activity("2026-11-21", 8)]
+        let legPlan = Plan(date: tuesday, title: "Full body")
+        let long = hybrid(distances, plans: [legPlan])
+        let route = long.routes.values.first!
+        precondition(route.date >= thursday && route.plannedMiles == 8)
+        precondition(route.notes.contains("lower-body"))
+        let bookedLong = Plan(date: tuesday, title: "8 mi run", kind: "run")
+        let lower = Suggestion(date: monday, title: "Lower body", reason: "", exercises: [])
+        let moved = hybrid(distances, plans: [bookedLong], forecast: [lower])
+        precondition(moved.suggestions.first?.date == thursday)
+        precondition(moved.routes.isEmpty && bookedLong.date == tuesday)
+        let upper = Suggestion(date: monday, title: "Upper body", reason: "", exercises: [])
+        precondition(hybrid(distances, plans: [bookedLong], forecast: [upper]).suggestions.first?.date == monday)
+        let priorLong = hybrid(distances + [activity("2026-12-20", 8)], forecast: [lower])
+        precondition(priorLong.suggestions.first?.date == tuesday)
+        let sundayOnly = hybrid(distances, on: "2026-12-27", plans: [Plan(date: "2026-12-28", title: "Legs")])
+        precondition(sundayOnly.routes.values.first?.plannedMiles == 4)
+        let abandoned = Plan(date: monday, title: "4 mi run", kind: "run")
+        let skip = Plan(date: fridayKey, title: "Run", kind: "run", status: "skipped")
+        let adjusted = hybrid(distances, on: fridayKey, plans: [abandoned, skip])
+        precondition(adjusted.routes[fridayKey] == nil)
+        precondition(adjusted.routes.values.first?.plannedMiles == 4)
+        precondition(adjusted.routes.values.first?.notes.contains("missed") == true)
+        let later = Suggestion(date: saturday, title: "Lower body", reason: "", exercises: [])
+        let missed = hybrid(distances, on: thursday, plans: [legPlan], forecast: [later])
+        precondition(missed.suggestions.first?.date == thursday)
+        precondition(missed.suggestions.first?.reason.contains("missed") == true)
+        let skippedLift = Plan(date: thursday, title: "Upper body", status: "skipped")
+        let skipped = hybrid(distances, on: thursday, plans: [skippedLift])
+        precondition(skipped.routes[thursday] == nil)
+        let linkedWorkout = Workout(date: monday, title: "Upper", garminActivityId: 12,
+                                    sets: [LiftSet(exercise: "Bench", completed: true), LiftSet(exercise: "Row")])
+        let linkedWeek = hybrid([activity(monday, 0, "strength_training")], lifts: [linkedWorkout])
+        precondition(linkedWeek.lifts == 1 && linkedWeek.loadDetail.contains("1 set"))
+        let sets = ["2026-12-07", "2026-12-14", monday].map { day in
+            Workout(date: day, title: "Upper", sets: [LiftSet(exercise: "Bench", completed: true)])
+        }
+        let mixed = hybrid(usual + [activity(monday, 6)], lifts: sets)
+        precondition(mixed.loadSummary == "+25% vs usual")
+        let high = hybrid(distances + [activity("2026-12-19", 7.5)], lifts: [])
+        precondition(high.routes.values.first?.plannedMiles == 4)
+        precondition(high.routes.values.first?.notes.contains("seven-day volume") == true)
+        print("Weekly plan checks passed")
+    }
+}

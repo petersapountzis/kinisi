@@ -167,7 +167,8 @@ private struct Anatomy: View {
     private func diagram(_ parts: [AnatomyPart], x: CGFloat, title: String) -> some View {
         let scale: CGFloat = 2.45
         let transform = CGAffineTransform(scaleX: scale, y: scale).translatedBy(x: -x, y: 0)
-        let zones = Set(counts.flatMap(\.zones))
+        let loads = Dictionary(counts.flatMap { item in item.zones.map { ($0, item.count) } }, uniquingKeysWith: max)
+        let peak = Double(loads.values.max() ?? 1)
         let highlighted = Set(matching.flatMap(\.zones))
         func hit(_ point: CGPoint) -> String? {
             let local = point.applying(transform.inverted())
@@ -178,7 +179,9 @@ private struct Anatomy: View {
                 context.concatenate(transform)
                 for region in parts {
                     let selected = active == region.zone || highlighted.contains(region.zone)
-                    let color: Color = selected ? .ink : zones.contains(region.zone) && highlighted.isEmpty ? .iris : .muted.opacity(0.35)
+                    let load = Double(loads[region.zone] ?? 0)
+                    let shade = Color.iris.opacity(0.45 + 0.55 * load / peak)
+                    let color: Color = selected ? .ink : load > 0 && highlighted.isEmpty ? shade : .muted.opacity(0.35)
                     context.fill(region.path, with: .color(color))
                     context.stroke(region.path, with: .color(.paper), lineWidth: 0.16)
                 }
@@ -228,7 +231,7 @@ private struct Anatomy: View {
                 }
                 Link("Body Muscles · Apache 2.0", destination: URL(string: "https://github.com/vulovix/body-muscles")!)
             }.font(.subheadline).tint(.iris)
-        }
+        }.sensoryFeedback(.selection, trigger: pinned)
     }
 }
 
@@ -253,8 +256,6 @@ private enum LocalDay {
 }
 
 private extension Activity {
-    var running: Bool { activityType.typeKey.lowercased().contains("run") }
-    var strength: Bool { ["strength_training", "fitness_equipment"].contains(activityType.typeKey) }
     var detail: String {
         var labels: [String] = []
         if let distance, distance > 0, !strength {
@@ -275,12 +276,20 @@ private struct TrainingDay: Identifiable {
     let workouts: [Workout]
     let plans: [Plan]
     let activities: [Activity]
+    let route: Plan?
     let draft: Suggestion?
     var id: String { Day.key(date) }
     var total: Double { activities.compactMap(\.duration).reduce(0, +) }
     var run: Double { activities.filter(\.running).compactMap(\.duration).reduce(0, +) }
     var lift: Double { activities.filter(\.strength).compactMap(\.duration).reduce(0, +) }
-    var empty: Bool { workouts.isEmpty && plans.isEmpty && activities.isEmpty && draft == nil }
+    var pendingPlan: Plan? {
+        plans.first { plan in
+            guard plan.status == "planned" else { return false }
+            if plan.kind == "run" { return !activities.contains(where: \.running) }
+            return !activities.contains(where: \.strength) && !workouts.contains { $0.sets.contains(where: \.completed) }
+        }
+    }
+    var empty: Bool { workouts.isEmpty && plans.isEmpty && activities.isEmpty && draft == nil && route == nil }
 }
 
 private struct TrainingSummary {
@@ -297,14 +306,7 @@ private struct TrainingSummary {
         return meters.isEmpty ? "—" : String(format: "%.1f", meters.reduce(0,+) / 1609.344)
     }
     var volume: String {
-        let perHand = ["dumbbell bench press", "db bench", "db bench press", "dumbbell bench"]
-        var pounds: Double = 0
-        for row in completed {
-            let factor = row.unit == "kg" ? 2.20462262185 : 1
-            let both = perHand.contains(row.exercise.lowercased()) ? 2.0 : 1.0
-            pounds += Double(row.reps ?? 0) * (row.weight ?? 0) * factor * both
-        }
-        return Int(pounds.rounded()).formatted()
+        Int(completed.reduce(0.0) { $0 + $1.volumePounds }.rounded()).formatted()
     }
 
     func anatomy(_ library: [Exercise]) -> Anatomy {
@@ -330,30 +332,232 @@ private struct TrainingSummary {
     }
 }
 
+func progressAnatomy(_ workouts: [Workout], exercises: [Exercise]) -> some View {
+    let days = workouts.compactMap { workout -> TrainingDay? in
+        guard let date = Day.formatter.date(from: workout.date) else { return nil }
+        return TrainingDay(date: date, workouts: [workout], plans: [], activities: [], route: nil, draft: nil)
+    }
+    return TrainingSummary(days: days).anatomy(exercises)
+}
+
+// A static set of offset tracks echoes the three strokes of the wordmark.
+// Keeping the artwork in a Canvas avoids a view or animation per stroke.
+private struct SessionTracks: View {
+    var body: some View {
+        Canvas { context, size in
+            context.translateBy(x: size.width * 0.6, y: size.height * 0.42)
+            context.rotate(by: .degrees(26))
+            for index in 0..<11 {
+                let t = CGFloat(index) / 10
+                let box = CGRect(x: -44 + 26 * t, y: -61 + 39 * t,
+                                 width: 88 - 51 * t, height: 132 - 70 * t)
+                context.stroke(Capsule().path(in: box),
+                    with: .color(index == 9 ? .gold : .iris.opacity(0.22 + 0.5 * t)),
+                    lineWidth: index == 9 ? 2 : 1.2)
+            }
+        }
+        .accessibilityHidden(true).allowsHitTesting(false)
+    }
+}
+
+private struct SessionButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.967 : 1)
+            .opacity(configuration.isPressed ? 0.76 : 1)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.17), value: configuration.isPressed)
+    }
+}
+
+private struct SessionSpotlight: View {
+    let today: TrainingDay?
+    let upcoming: Suggestion?
+    let route: Plan?
+    @EnvironmentObject private var store: KinisiStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func dayLabel(_ key: String) -> String {
+        guard let date = Day.formatter.date(from: key) else { return key }
+        if Calendar.current.isDateInToday(date) { return "Today" }
+        if Calendar.current.isDateInTomorrow(date) { return "Tomorrow" }
+        return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+
+    private func heading(_ note: String, title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(note.uppercased()).font(.caption2.bold()).tracking(1.2)
+                .foregroundStyle(Color.iris)
+            Text(title).font(.title.bold()).tracking(-0.8)
+            Text(detail).font(.subheadline).foregroundStyle(Color.muted)
+                .monospacedDigit().contentTransition(.numericText())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func action(_ title: String, execute: @escaping () -> Void) -> some View {
+        Button(action: execute) {
+            HStack(spacing: 8) {
+                if store.startingWorkout { ProgressView().tint(.paper).controlSize(.small) }
+                else { Image(systemName: "play.fill").font(.caption) }
+                Text(title)
+            }
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .foregroundStyle(Color.paper).background(Color.ink, in: Capsule())
+        }
+    }
+
+    private func suggested(_ draft: Suggestion) -> some View {
+        let count = draft.exercises.reduce(0) { $0 + $1.sets.count }
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 12))
+        return VStack(alignment: .leading, spacing: 13) {
+            HStack(spacing: 0) {
+                heading("Suggested · " + dayLabel(draft.date), title: draft.title,
+                        detail: "\(draft.exercises.count) exercises · \(count) sets")
+                if !typeSize.isAccessibilitySize { SessionTracks().frame(width: 92, height: 82) }
+            }
+            if !draft.reason.isEmpty {
+                Text(draft.reason).font(.subheadline).foregroundStyle(Color.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            layout {
+                action(draft.date == Day.key() ? "Start workout" : "Start today") {
+                    Task { await store.start(draft) }
+                }
+                Button { store.present(.suggestion(draft)) } label: {
+                    Label("Review", systemImage: "slider.horizontal.3")
+                        .padding(.horizontal, 16).frame(minHeight: 46)
+                        .background(Color.paper.opacity(0.75), in: Capsule())
+                }.accessibilityHint("Edit exercises, weights and date before saving")
+            }
+            .disabled(store.startingWorkout)
+        }
+    }
+
+    private func active(_ workout: Workout) -> some View {
+        let count = workout.sets.count
+        let done = workout.sets.filter(\.completed).count
+        let progress = Double(done) / Double(max(count, 1))
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                heading("In progress · " + dayLabel(workout.date), title: workout.title,
+                        detail: "\(done) of \(count) sets complete")
+                ZStack {
+                    Circle().stroke(Color.iris.opacity(0.15), lineWidth: 6)
+                    Circle().trim(from: 0, to: progress)
+                        .stroke(Color.iris, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: progress)
+                    Image(systemName: "dumbbell.fill").foregroundStyle(Color.iris).font(.title2)
+                }.frame(width: 62, height: 62).padding(4).accessibilityHidden(true)
+            }
+            if let next = workout.sets.first(where: { !$0.completed }) {
+                Text("Up next · \(next.exercise)").font(.subheadline.weight(.medium))
+            }
+            action("Resume workout") { store.present(.workout(workout)) }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            if let workout = store.activeWorkout { active(workout) }
+            else if let workout = today?.workouts.first(where: { $0.sets.contains { !$0.completed } }) {
+                active(workout)
+            } else if let plan = today?.pendingPlan {
+                Button { store.present(.plan(plan)) } label: {
+                    HStack {
+                        heading("Today", title: plan.title, detail: "Review plan")
+                        Image(systemName: "chevron.right").foregroundStyle(Color.muted)
+                    }
+                }.foregroundStyle(Color.ink)
+            } else if let route, upcoming.map({ route.date < $0.date }) ?? true {
+                Button { store.present(.plan(route)) } label: {
+                    HStack {
+                        heading("Suggested · " + dayLabel(route.date), title: route.title, detail: "Review run")
+                        Image(systemName: "figure.run").font(.largeTitle).foregroundStyle(Color.gold)
+                        Image(systemName: "chevron.right").foregroundStyle(Color.muted)
+                    }
+                }.foregroundStyle(Color.ink)
+            } else if let draft = upcoming { suggested(draft) }
+        }
+        .font(.subheadline.bold()).buttonStyle(SessionButtonStyle())
+        .padding(18)
+        .background(
+            LinearGradient(colors: [Color.iris.opacity(0.16), Color.iris.opacity(0.065)],
+                           startPoint: .topTrailing, endPoint: .bottomLeading),
+            in: RoundedRectangle(cornerRadius: 26, style: .continuous)
+        )
+    }
+}
+
 struct Dashboard: View {
-    let mode: DashboardMode
+    @State private var mode = DashboardMode.week
     @EnvironmentObject private var store: KinisiStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var offset = 0
     @State private var selection: String?
 
-    private var period: [TrainingDay] {
-        LocalDay.dates(mode, offset).map { date in
+    @AppStorage("weeklyMiles") private var mileGoal = 0.0
+    @AppStorage("weeklyRuns") private var runGoal = 0
+    @AppStorage("weeklyLifts") private var liftGoal = 0
+    private func period(_ week: WeeklyPlan) -> [TrainingDay] {
+        // Group the history once per period instead of rescanning it for each day.
+        let activities = Dictionary(grouping: store.activities) { String($0.startTimeLocal.prefix(10)) }
+        let workouts = Dictionary(grouping: store.workouts, by: \.date)
+        let plans = Dictionary(grouping: store.plans, by: \.date)
+        return LocalDay.dates(mode, offset).map { date in
             let key = Day.key(date)
             return TrainingDay(date: date,
-                workouts: store.workouts.filter { $0.date == key },
-                plans: store.plans.filter { $0.date == key },
-                activities: store.activities.filter { $0.startTimeLocal.hasPrefix(key) },
-                draft: mode == .month ? nil : store.suggestions.first { $0.date == key })
+                workouts: workouts[key] ?? [],
+                plans: plans[key] ?? [],
+                activities: activities[key] ?? [],
+                route: mode != .forecast ? nil : week.routes[key],
+                draft: mode != .forecast ? nil : week.suggestions.first { $0.date == key })
         }
     }
 
-    private var title: String {
-        switch mode {
-        case .week: return offset == 0 ? "This week" : "Week view"
-        case .month: return "Monthly history"
-        case .forecast: return "Next seven days"
-        }
+    private func metric(_ label: String, _ value: Double, _ target: Double, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.caption.weight(.medium)).foregroundStyle(Color.muted)
+            Text(value.formatted(.number.precision(.fractionLength(0...1))) + " / " + target.formatted())
+                .font(.subheadline.bold().monospacedDigit()).minimumScaleFactor(0.7).lineLimit(1)
+            ProgressView(value: min(value / target, 1)).tint(color)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func goalPanel(_ week: WeeklyPlan, days: [TrainingDay]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { store.present(.settings) } label: {
+                HStack {
+                    Label(mileGoal + Double(runGoal + liftGoal) > 0 ? "This week’s goals" : "Set weekly goals", systemImage: "scope")
+                        .font(.subheadline.bold())
+                    Spacer()
+                    Image(systemName: "slider.horizontal.3")
+                }.foregroundStyle(Color.ink).frame(minHeight: 32)
+            }
+            if mileGoal > 0 || runGoal > 0 || liftGoal > 0 {
+                HStack(spacing: 14) {
+                    if mileGoal > 0 { metric("Miles", week.miles, mileGoal, .gold) }
+                    if runGoal > 0 { metric("Runs", Double(week.runs), Double(runGoal), .gold) }
+                    if liftGoal > 0 { metric("Lifts", Double(week.lifts), Double(liftGoal), .iris) }
+                }
+            }
+            DisclosureGroup {
+                Text(week.loadDetail).font(.caption).foregroundStyle(Color.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
+            } label: {
+                HStack {
+                    Text("7-day load")
+                    Spacer()
+                    Text(week.loadSummary).fontWeight(.semibold)
+                }.font(.subheadline)
+            }
+            DisclosureGroup("Week totals") {
+                totals(TrainingSummary(days: days)).padding(.vertical, 8)
+                if !week.message.isEmpty { Text(week.message).font(.caption).foregroundStyle(Color.muted) }
+            }.font(.subheadline)
+        }.padding(14).background(Color.panel, in: RoundedRectangle(cornerRadius: 20))
     }
 
     private func shift(to newOffset: Int) {
@@ -363,27 +567,31 @@ struct Dashboard: View {
 
     private func periodNav(_ days: [TrainingDay]) -> some View {
         HStack(spacing: 0) {
-            if mode != .forecast {
-                Button { shift(to: offset - 1) } label: {
-                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
-                }.accessibilityLabel("Previous period")
-            }
-            if let first = days.first?.date, let last = days.last?.date {
-                if mode == .month {
-                    Text(first, format: .dateTime.month(.wide).year())
-                } else {
-                    Text(first..<last.addingTimeInterval(1), format: .interval.month().day().year())
+            VStack(alignment: .leading, spacing: 3) {
+                if let first = days.first?.date, let last = days.last?.date {
+                    Group {
+                        if mode == .month {
+                            Text(first, format: .dateTime.month(.wide).year())
+                        } else {
+                            Text(first..<last.addingTimeInterval(1), format: .interval.month().day().year())
+                        }
+                    }.font(.subheadline).foregroundStyle(Color.muted)
                 }
             }
+            Spacer(minLength: 2)
             if mode != .forecast {
+                if offset != 0 {
+                    Button("Today") { shift(to: 0) }.foregroundStyle(Color.iris)
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }
+                Button { shift(to: offset - 1) } label: {
+                    Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Previous period")
                 Button { shift(to: offset + 1) } label: {
-                    Image(systemName: "chevron.right").frame(width: 44, height: 44)
+                    Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("Next period")
-                Spacer()
-                Button("Today") { shift(to: 0) }.foregroundStyle(Color.iris)
-                    .frame(minHeight: 44)
             }
-        }.font(.subheadline.weight(.medium)).foregroundStyle(Color.muted)
+        }.padding(.top, 8).sensoryFeedback(.selection, trigger: offset)
     }
 
     private func metric(_ value: String, label: String, color: Color = .ink) -> some View {
@@ -450,10 +658,10 @@ struct Dashboard: View {
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Color.muted)
             }.frame(minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(SessionButtonStyle())
     }
 
-    private func dayRow(_ day: TrainingDay, linked: Set<Int64>) -> some View {
+    private func dayRow(_ day: TrainingDay, linked: Set<Int64>, week: WeeklyPlan) -> some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading) {
                 Text(day.date, format: .dateTime.weekday(.abbreviated))
@@ -463,6 +671,21 @@ struct Dashboard: View {
             .foregroundStyle(Calendar.current.isDateInToday(day.date) ? Color.iris : Color.muted)
             .frame(width: 44, alignment: .leading)
             VStack(alignment: .leading, spacing: 10) {
+                if let route = day.route {
+                    Button { store.present(.plan(route)) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "figure.run").font(.title2)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Suggested run").font(.caption.bold())
+                                Text(route.title).font(.headline).foregroundStyle(Color.ink)
+                                Text(route.notes).font(.caption).foregroundStyle(Color.muted)
+                            }
+                            Spacer()
+                            Image(systemName: "plus.circle.fill").font(.title2)
+                        }.padding(14).foregroundStyle(Color.gold)
+                            .background(Color.gold.opacity(0.09), in: RoundedRectangle(cornerRadius: 16))
+                    }.buttonStyle(SessionButtonStyle())
+                }
                 if let draft = day.draft {
                     Button { store.present(.suggestion(draft)) } label: {
                         HStack {
@@ -477,8 +700,8 @@ struct Dashboard: View {
                         }
                         .padding(14).foregroundStyle(Color.iris)
                         .background(Color.iris.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.iris, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
-                    }.buttonStyle(.plain)
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.iris.opacity(0.25)))
+                    }.buttonStyle(SessionButtonStyle())
                 }
                 ForEach(day.plans) { plan in
                     session(plan.title, detail: "Plan · " + plan.status.capitalized, color: .muted) {
@@ -496,7 +719,9 @@ struct Dashboard: View {
                     }
                 }
                 ForEach(day.activities.filter { !linked.contains($0.activityId) }) { activity in
-                    session(activity.activityName, detail: activity.detail,
+                    let run = activity.running ? week.runEstimate(for: activity)?.label : nil
+                    let detail = [run, activity.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                    session(activity.activityName, detail: detail,
                             color: activity.running ? .gold : activity.strength ? .iris : .muted) {
                         store.present(.activity(activity))
                     }
@@ -510,43 +735,72 @@ struct Dashboard: View {
     }
 
     var body: some View {
-        let days = period
-        let filtered = days.filter { (selection == nil || $0.id == selection) && (mode != .month || !$0.empty) }
+        let week = WeeklyPlan(today: Date(), activities: store.activities, workouts: store.workouts,
+                              plans: store.plans, forecast: store.suggestions, mileGoal: mileGoal,
+                              runGoal: runGoal, liftGoal: liftGoal)
+        let days = period(week)
+        let filtered = days.filter { day in
+            if let selection { return day.id == selection }
+            return mode == .forecast || !day.empty
+        }
+        let today = days.first { $0.id == Day.key() }
+        let route = week.routes.keys.min().flatMap { week.routes[$0] }
         let linked = Set(days.flatMap(\.workouts).compactMap(\.garminActivityId))
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                periodNav(days)
-                Text(title).font(.largeTitle.bold()).tracking(-1)
-                if mode == .forecast {
-                    Text("Review suggested sessions before accepting. Saved workouts start with all sets unchecked.")
-                        .font(.subheadline).foregroundStyle(Color.muted)
-                } else {
-                    totals(TrainingSummary(days: days))
-                    if mode == .week { chart(days) }
-                    Divider()
-                    TrainingSummary(days: filtered).anatomy(store.exercises).id(filtered.map(\.id))
-                }
-                Divider()
-                HStack {
-                    Text(mode == .forecast ? "Training schedule" : "Sessions").font(.headline)
-                    Spacer()
-                    if selection != nil {
-                        Button("All days") { selection = nil }.font(.subheadline).foregroundStyle(Color.iris)
+        VStack(spacing: 0) {
+            Picker("Training view", selection: $mode) {
+                Text("Week").tag(DashboardMode.week)
+                Text("Month").tag(DashboardMode.month)
+                Text("Upcoming").tag(DashboardMode.forecast)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 18).padding(.vertical, 8)
+            .onChange(of: mode) { _, _ in shift(to: 0) }
+            .sensoryFeedback(.selection, trigger: mode)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    periodNav(days)
+                    if mode == .week && offset == 0 {
+                        if store.activeWorkout != nil || !week.suggestions.isEmpty || route != nil ||
+                            today?.workouts.contains(where: { $0.sets.contains { !$0.completed } }) == true ||
+                            today?.pendingPlan != nil {
+                            SessionSpotlight(today: today, upcoming: week.suggestions.first, route: route)
+                        }
+                        goalPanel(week, days: days)
+                    }
+                    if mode != .forecast {
+                        if mode == .week { chart(days) }
+                        if mode == .month || offset != 0 {
+                            totals(TrainingSummary(days: days))
+                        }
+                        TrainingSummary(days: filtered).anatomy(store.exercises).id(filtered.map(\.id))
+                        Divider()
+                    }
+                    HStack {
+                        Text(mode == .forecast ? "Next seven days" : "Sessions").font(.headline)
+                        Spacer()
+                        if selection != nil {
+                            Button("All days") { selection = nil }.font(.subheadline).foregroundStyle(Color.iris)
+                        }
+                    }
+                    if filtered.isEmpty { Text("No sessions logged.").foregroundStyle(Color.muted) }
+                    ForEach(filtered) { day in
+                        dayRow(day, linked: linked, week: week)
+                        Divider()
+                    }
+                    if mode == .month {
+                        DisclosureGroup("Year in review") {
+                            ActivityYear(workouts: store.workouts, activities: store.activities)
+                        }
                     }
                 }
-                if filtered.isEmpty { Text("No sessions this month.").foregroundStyle(Color.muted) }
-                ForEach(filtered) { day in
-                    dayRow(day, linked: linked)
-                    Divider()
-                }
-                if mode != .forecast {
-                    ActivityYear(workouts: store.workouts, activities: store.activities)
-                }
+                .padding(.horizontal, 18).padding(.bottom, 36)
             }
-            .padding(.horizontal, 18).padding(.bottom, 36)
+            .id(mode)
+            .refreshable { await store.refresh() }
         }
+        .sensoryFeedback(.selection, trigger: selection)
         .foregroundStyle(Color.ink).background(Color.paper)
-        .refreshable { await store.refresh() }
+        .safeAreaInset(edge: .top, spacing: 0) { RestBanner() }
     }
 }
 

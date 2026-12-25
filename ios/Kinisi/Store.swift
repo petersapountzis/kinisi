@@ -92,14 +92,90 @@ enum Credentials {
     @Published private(set) var exercises: [Exercise] = []
     @Published private(set) var suggestions: [Suggestion] = []
     @Published private(set) var plans: [Plan] = []
-    @Published private(set) var food: [Food] = []
     @Published var error: String?
     @Published var syncMessage = ""
     @Published var syncing = false
     @Published var ready = false
+    @Published private(set) var startingWorkout = false
+    @Published private var activeID = UserDefaults.standard.integer(forKey: "activeWorkoutID")
+    private var accepted: [Int64: Suggestion] = [:]
+    private var checkedForResume = false
     private var generation = 0
     private var lastAttempt = Date.distantPast
     func present(_ item: Sheet) { sheet = item }
+
+    var activeWorkout: Workout? {
+        guard activeID > 0 else { return nil }
+        return workouts.first {
+            $0.id == Int64(activeID) && $0.date == Day.key() && $0.sets.contains { !$0.completed }
+        }
+    }
+
+    func acceptedSuggestion(for id: Int64) -> Suggestion? { accepted[id] }
+
+    // Keep the original guidance separate from edited set values.
+    private let guidanceURL = URL.applicationSupportDirectory.appendingPathComponent("active-guidance.json")
+    init() {
+        if activeID > 0, let data = try? Data(contentsOf: guidanceURL),
+           let cached = try? JSONDecoder().decode([Int64: Suggestion].self, from: data),
+           let source = cached[Int64(activeID)] {
+            accepted[Int64(activeID)] = source
+        }
+    }
+
+    // A deliberate close leaves the Resume action
+    // available but a relaunch after an interruption reopens the editor itself.
+    func track(_ workout: Workout) {
+        guard workout.id > 0 else { return }
+        guard workout.date == Day.key(), workout.sets.contains(where: { !$0.completed }) else {
+            endSession(workout.id)
+            return
+        }
+        if activeID != Int(workout.id) {
+            if let source = accepted[workout.id], let data = try? JSONEncoder().encode([workout.id: source]) {
+                try? data.write(to: guidanceURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            } else {
+                try? FileManager.default.removeItem(at: guidanceURL)
+            }
+        }
+        activeID = Int(workout.id)
+        UserDefaults.standard.set(activeID, forKey: "activeWorkoutID")
+        UserDefaults.standard.set(true, forKey: "editorOpen")
+    }
+    func closeEditor(_ id: Int64) {
+        if Int64(activeID) == id { UserDefaults.standard.set(false, forKey: "editorOpen") }
+    }
+    func endSession(_ id: Int64) {
+        guard id == Int64(activeID) else { return }
+        closeEditor(id)
+        activeID = 0
+        try? FileManager.default.removeItem(at: guidanceURL)
+        UserDefaults.standard.removeObject(forKey: "activeWorkoutID")
+    }
+
+    func start(_ suggestion: Suggestion) async {
+        guard !startingWorkout, sheet == nil else { return }
+        if let activeWorkout { present(.workout(activeWorkout)); return }
+        // WeeklyPlan can shift the date and explanation around a long run.
+        guard suggestions.contains(where: { $0.title == suggestion.title && $0.exercises == suggestion.exercises }) else {
+            error = "The forecast has changed. Review the latest suggestion."
+            return
+        }
+        startingWorkout = true
+        defer { startingWorkout = false }
+        var sets = suggestion.exercises.flatMap(\.sets)
+        for index in sets.indices { sets[index].completed = false }
+        do {
+            let workout = Workout(date: Day.key(), title: suggestion.title, sets: sets)
+            let saved = try await save(workout, accepting: suggestion)
+            if sheet == nil { present(.workout(saved)) }
+        } catch { self.error = error.localizedDescription }
+    }
+    func nextLift(_ exercise: String) async throws -> Recommendation {
+        let query = exercise.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return try await db.read("progression?from=" + Day.key() + "&exercise=" + query, as: Recommendation.self)
+    }
+
     func reload() async {
         generation += 1
         let ticket = generation
@@ -109,12 +185,17 @@ enum Credentials {
             let w = try await db.read("workouts"+range, as:[Workout].self)
             let a = try await db.read("activities"+range, as:[Activity].self)
             let p = try await db.read("plans"+range, as:[Plan].self)
-            let f = try await db.read("food"+range, as:[Food].self)
             let s = try await db.read("forecast?from="+Day.key(), as:[Suggestion].self)
             guard generation == ticket else { return }
-            workouts = w; activities = a; plans = p; food = f; suggestions = s
+            workouts = w; activities = a; plans = p; suggestions = s
             ready = true
             error = nil
+            if !checkedForResume {
+                checkedForResume = true
+                if sheet == nil, UserDefaults.standard.bool(forKey: "editorOpen"), let activeWorkout {
+                    present(.workout(activeWorkout))
+                }
+            }
         } catch { self.error = error.localizedDescription }
     }
 
@@ -134,12 +215,24 @@ enum Credentials {
         }
     }
 
-    func save(_ workout: Workout) async throws -> Workout {
+    func save(_ workout: Workout, accepting suggestion: Suggestion? = nil) async throws -> Workout {
         let saved = try await db.read(workout.id == 0 ? "workouts" : "workouts/\(workout.id)", as: Workout.self, method: workout.id == 0 ? "POST" : "PUT", value: workout)
-        await reload()
+        // Invalidate reads started before this write. Refresh the forecast and
+        // Garmin matches once when leaving the editor, not on every keystroke.
+        generation += 1
+        if let suggestion { accepted[saved.id] = suggestion }
+        suggestions.removeAll { $0.date == saved.date || $0.date == suggestion?.date }
+        workouts = (workouts.filter { $0.id != saved.id } + [saved]).sorted {
+            ($0.date, $0.id) < ($1.date, $1.id)
+        }
+        track(saved)
         return saved
     }
-    func delete(_ id: Int64) async throws { try await write("DELETE","workouts/\(id)") }
+    func delete(_ id: Int64) async throws {
+        try await write("DELETE","workouts/\(id)")
+        accepted.removeValue(forKey: id)
+        endSession(id)
+    }
     func write(_ method: String, _ route: String, _ value: (any Encodable)? = nil) async throws {
         _ = try await db.request(method,route,value)
         await reload()

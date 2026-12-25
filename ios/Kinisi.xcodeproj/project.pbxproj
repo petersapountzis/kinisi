@@ -5,6 +5,50 @@ classes = {
 };
 objectVersion = 56;
 objects = {
+000000000000000000000052 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Kinisi/TrainingProgressView.swift"; sourceTree = "<group>";};
+000000000000000000000053 = {isa = PBXBuildFile; fileRef = 000000000000000000000052;};
+000000000000000000000050 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Kinisi/WeeklyPlan.swift"; sourceTree = "<group>";};
+000000000000000000000051 = {isa = PBXBuildFile; fileRef = 000000000000000000000050;};
+000000000000000000000043 = {isa = XCBuildConfiguration; name = Release; buildSettings = {
+APPLICATION_EXTENSION_API_ONLY = YES;
+CODE_SIGN_STYLE = Automatic;
+CURRENT_PROJECT_VERSION = 1;
+GENERATE_INFOPLIST_FILE = YES;
+INFOPLIST_FILE = RestWidget/Info.plist;
+INFOPLIST_KEY_CFBundleDisplayName = "Kinisi Rest";
+MARKETING_VERSION = "0.1";
+PRODUCT_BUNDLE_IDENTIFIER = com.petersapountzis.kinisi.rest;
+PRODUCT_NAME = RestWidget;
+SKIP_INSTALL = YES;
+TARGETED_DEVICE_FAMILY = 1;
+};};
+000000000000000000000042 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+APPLICATION_EXTENSION_API_ONLY = YES;
+CODE_SIGN_STYLE = Automatic;
+CURRENT_PROJECT_VERSION = 1;
+GENERATE_INFOPLIST_FILE = YES;
+INFOPLIST_FILE = RestWidget/Info.plist;
+INFOPLIST_KEY_CFBundleDisplayName = "Kinisi Rest";
+MARKETING_VERSION = "0.1";
+PRODUCT_BUNDLE_IDENTIFIER = com.petersapountzis.kinisi.rest;
+PRODUCT_NAME = RestWidget;
+SKIP_INSTALL = YES;
+TARGETED_DEVICE_FAMILY = 1;
+};};
+000000000000000000000041 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000042,000000000000000000000043,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+000000000000000000000040 = {isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000041; buildPhases = (00000000000000000000003D,); buildRules = (); dependencies = (); name = RestWidget; productName = RestWidget; productReference = 00000000000000000000003C; productType = "com.apple.product-type.app-extension";};
+00000000000000000000003F = {isa = PBXTargetDependency; target = 000000000000000000000040;};
+00000000000000000000003E = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (000000000000000000000039,); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0;};
+00000000000000000000003D = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000037,000000000000000000000038,); runOnlyForDeploymentPostprocessing = 0;};
+00000000000000000000003C = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = RestWidget.appex; sourceTree = BUILT_PRODUCTS;};
+000000000000000000000039 = {isa = PBXBuildFile; fileRef = 00000000000000000000003C;};
+000000000000000000000038 = {isa = PBXBuildFile; fileRef = 000000000000000000000034;};
+000000000000000000000037 = {isa = PBXBuildFile; fileRef = 000000000000000000000032;};
+000000000000000000000036 = {isa = PBXBuildFile; fileRef = 000000000000000000000033;};
+000000000000000000000035 = {isa = PBXBuildFile; fileRef = 000000000000000000000032;};
+000000000000000000000034 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RestWidget/RestWidget.swift"; sourceTree = "<group>";};
+000000000000000000000033 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Kinisi/RestTimer.swift"; sourceTree = "<group>";};
+000000000000000000000032 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Kinisi/RestAttributes.swift"; sourceTree = "<group>";};
 000000000000000000000001 = {
 isa = "PBXFileReference";
 lastKnownFileType = "sourcecode.swift";
@@ -85,13 +129,13 @@ sourceTree = "BUILT_PRODUCTS";
 };
 00000000000000000000000E = {
 isa = "PBXGroup";
-children = ("00000000000000000000000D",);
+children = ("00000000000000000000000D",00000000000000000000003C,);
 name = "Products";
 sourceTree = "<group>";
 };
 00000000000000000000000F = {
 isa = "PBXGroup";
-children = ("000000000000000000000001","000000000000000000000002","000000000000000000000003","000000000000000000000004","000000000000000000000005","000000000000000000000006","000000000000000000000007","000000000000000000000008","000000000000000000000009","00000000000000000000000A","00000000000000000000000B","00000000000000000000000C","00000000000000000000000E",);
+children = ("000000000000000000000001",000000000000000000000032,000000000000000000000050,000000000000000000000052,000000000000000000000033,000000000000000000000034,"000000000000000000000002","000000000000000000000003","000000000000000000000004","000000000000000000000005","000000000000000000000006","000000000000000000000007","000000000000000000000008","000000000000000000000009","00000000000000000000000A","00000000000000000000000B","00000000000000000000000C","00000000000000000000000E",);
 sourceTree = "<group>";
 };
 000000000000000000000010 = {
@@ -104,7 +148,7 @@ outputPaths = ();
 alwaysOutOfDate = 1;
 runOnlyForDeploymentPostprocessing = 0;
 shellPath = "/bin/sh";
-shellScript = "set -eu\ntarget=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Trial.db\"\nif [ \"$CONFIGURATION\" = Debug ] && [ -f \"$SRCROOT/Trial.db\" ]; then\n  cp \"$SRCROOT/Trial.db\" \"$target\"\nelse\n  rm -f \"$target\"\nfi\n";
+shellScript = "set -eu\ntarget=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Trial.db\"\nif [ \"${KINISI_INCLUDE_TRIAL:-NO}\" = YES ] && [ \"$CONFIGURATION\" = Debug ] && [ -f \"$SRCROOT/Trial.db\" ]; then\n  cp \"$SRCROOT/Trial.db\" \"$target\"\nelse\n  rm -f \"$target\"\nfi\n";
 };
 000000000000000000000011 = {
 isa = "XCBuildConfiguration";
@@ -115,6 +159,7 @@ PRODUCT_BUNDLE_IDENTIFIER = "com.petersapountzis.kinisi";
 PRODUCT_NAME = "Kinisi";
 INFOPLIST_KEY_CFBundleDisplayName = "Kinisi";
 GENERATE_INFOPLIST_FILE = "YES";
+INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait";
@@ -138,6 +183,7 @@ PRODUCT_BUNDLE_IDENTIFIER = "com.petersapountzis.kinisi";
 PRODUCT_NAME = "Kinisi";
 INFOPLIST_KEY_CFBundleDisplayName = "Kinisi";
 GENERATE_INFOPLIST_FILE = "YES";
+INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait";
@@ -181,7 +227,7 @@ fileRef = "000000000000000000000006";
 00000000000000000000001A = {
 isa = "PBXSourcesBuildPhase";
 buildActionMask = 2147483647;
-files = ("000000000000000000000014","000000000000000000000015","000000000000000000000016","000000000000000000000017","000000000000000000000018","000000000000000000000019",);
+files = ("000000000000000000000014",000000000000000000000035,000000000000000000000051,000000000000000000000053,000000000000000000000036,"000000000000000000000015","000000000000000000000016","000000000000000000000017","000000000000000000000018","000000000000000000000019",);
 runOnlyForDeploymentPostprocessing = 0;
 };
 00000000000000000000001B = {
@@ -223,9 +269,9 @@ runOnlyForDeploymentPostprocessing = 0;
 000000000000000000000023 = {
 isa = "PBXNativeTarget";
 buildConfigurationList = "000000000000000000000013";
-buildPhases = ("00000000000000000000001A","00000000000000000000001C","000000000000000000000022","000000000000000000000010",);
+buildPhases = ("00000000000000000000001A","00000000000000000000001C","000000000000000000000022","000000000000000000000010",00000000000000000000003E,);
 buildRules = ();
-dependencies = ();
+dependencies = (00000000000000000000003F,);
 name = "Kinisi";
 productName = "Kinisi";
 productReference = "00000000000000000000000D";
@@ -278,7 +324,7 @@ mainGroup = "00000000000000000000000F";
 productRefGroup = "00000000000000000000000E";
 projectDirPath = "";
 projectRoot = "";
-targets = ("000000000000000000000023",);
+targets = ("000000000000000000000023",000000000000000000000040,);
 };
 };
 rootObject = "000000000000000000000027";

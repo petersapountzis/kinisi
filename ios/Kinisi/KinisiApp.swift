@@ -6,13 +6,25 @@ struct KinisiApp: App {
     @Environment(\.scenePhase) private var phase
     @AppStorage("appearance") private var appearance = "system"
 
+    @AppStorage("profileSetupComplete") private var complete = false
+    @State private var resuming = UserDefaults.standard.bool(forKey: "editorOpen")
+
     var body: some Scene {
         WindowGroup {
-            RootView()
+            Group {
+                if complete || resuming {
+                    RootView()
+                        .task {
+                            await store.refresh(force: false)
+                            if store.ready && store.activeWorkout == nil { resuming = false }
+                        }
+                } else {
+                    WelcomeView { complete = true }
+                }
+            }
                 .environmentObject(store)
                 .preferredColorScheme(appearance == "system" ? nil : (appearance == "dark" ? .dark : .light))
                 .tint(.iris)
-                .task { await store.refresh(force: false) }
                 .onChange(of: phase) { _, next in
                     if next == .active && store.ready { Task { await store.refresh(force: false) } }
                 }
@@ -20,9 +32,27 @@ struct KinisiApp: App {
     }
 }
 
+struct Wordmark: View {
+    var body: some View {
+        HStack(spacing: 7) {
+            HStack(spacing: 2) {
+                ForEach(0..<3) { i in
+                    Capsule().fill(Color.iris).frame(width: 4, height: i == 2 ? 14 : 19)
+                }
+            }
+            .rotationEffect(.degrees(24))
+            .frame(width: 24, height: 26)
+            .accessibilityHidden(true)
+            Text("kinisi").font(.system(size: 24, weight: .bold)).tracking(-1).foregroundStyle(Color.ink)
+        }
+        .fixedSize()
+    }
+}
+
 private struct RootView: View {
     @EnvironmentObject var store: KinisiStore
     @State private var tab = 0
+    @AppStorage("profileName") private var name = ""
     var body: some View {
         NavigationStack {
             Group {
@@ -38,11 +68,10 @@ private struct RootView: View {
                     } else { ProgressView("Opening training log…") }
                 } else {
                     TabView(selection: $tab) {
-                        Dashboard(mode: .week).tabItem { Label("Week", systemImage:"chart.bar.fill") }.tag(0)
-                        Dashboard(mode: .month).tabItem { Label("Month", systemImage:"calendar") }.tag(1)
-                        Dashboard(mode: .forecast).tabItem { Label("Forecast", systemImage:"calendar.badge.clock") }.tag(2)
-                        FoodLog().tabItem { Label("Food", systemImage:"fork.knife") }.tag(3)
+                        Dashboard().tabItem { Label("Training", systemImage:"calendar") }.tag(0)
+                        TrainingProgressView().tabItem { Label("Progress", systemImage:"chart.xyaxis.line") }.tag(1)
                     }
+                    .sensoryFeedback(.selection, trigger: tab)
                 }
             }
             .background(Color.paper)
@@ -50,23 +79,28 @@ private struct RootView: View {
             .toolbarBackground(Color.paper, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 8) {
-                        HStack(spacing: 2) {
-                            ForEach(0..<3) { i in
-                                Capsule().fill(Color.iris).frame(width: 4,height: i == 2 ? 14 : 19)
-                            }
-                        }.rotationEffect(.degrees(24)).accessibilityHidden(true)
-                        Text("kinisi").font(.system(size: 24,weight:.bold)).tracking(-1).foregroundStyle(Color.ink)
-                    }
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(placement: .topBarLeading) { Wordmark() }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .topBarLeading) { Wordmark() }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if store.syncing { ProgressView().controlSize(.small) }
-                    Button { store.present(.settings) } label: { Image(systemName:"gearshape") }.accessibilityLabel("Settings")
+                    Button { store.present(.settings) } label: {
+                        if let initial = name.trimmingCharacters(in: .whitespacesAndNewlines).first {
+                            Text(String(initial).uppercased()).font(.headline)
+                                .frame(width: 32, height: 32).background(Color.iris.opacity(0.14), in: Circle())
+                        } else {
+                            Image(systemName: "person.crop.circle")
+                        }
+                    }.accessibilityLabel("Profile and settings")
                     Menu {
+                        if let active = store.activeWorkout {
+                            Button("Resume " + active.title, systemImage: "play.fill") { store.present(.workout(active)) }
+                        }
                         Button("Log workout", systemImage:"dumbbell") { store.present(.workout(Workout(date:Day.key(),title:""))) }
                         Button("Plan session", systemImage:"calendar.badge.plus") { store.present(.plan(Plan(date:Day.key(),title:""))) }
-                        Button("Add food", systemImage:"fork.knife") { store.present(.food(Food(date:Day.key(),description:""))) }
                     } label: {
                         Image(systemName:"plus.circle.fill").font(.title2).foregroundStyle(Color.ink)
                     }.disabled(!store.ready).accessibilityLabel("Add")
@@ -78,7 +112,6 @@ private struct RootView: View {
                 case .suggestion(let s): WorkoutEditor(workout:Workout(date:s.date,title:s.title),suggestion:s)
                 case .settings: SettingsView()
                 case .activity(let a): LogForm(activity:a)
-                case .food(let f): LogForm(food:f)
                 case .plan(let p): LogForm(plan:p)
                 }
             }
@@ -91,44 +124,25 @@ private struct RootView: View {
     }
 }
 
-struct FoodLog: View {
-    @EnvironmentObject var store: KinisiStore
-    @State private var date = Date()
-    var body: some View {
-        let entries = store.food.filter { $0.date == Day.key(date) }
-        List {
-            DatePicker("Day",selection:$date,displayedComponents:.date)
-            Section("Food notes") {
-                ForEach(entries) { entry in
-                    Button { store.present(.food(entry)) } label: {
-                        VStack(alignment:.leading) {
-                            Text(entry.description).foregroundStyle(Color.ink)
-                            if let protein = entry.proteinG { Text("\(protein.formatted()) g protein").font(.caption) }
-                        }
-                    }
-                }
-                Button("Add food",systemImage:"plus") { store.present(.food(Food(date:Day.key(date),description:""))) }
-            }
-        }.scrollContentBackground(.hidden).background(Color.paper)
-    }
-}
-
 private struct LogForm: View {
     @EnvironmentObject var store: KinisiStore
     @Environment(\.dismiss) private var dismiss
     @State var plan: Plan?
-    @State var food: Food?
     @State var activity: Activity?
     @State private var saving = false
     @State private var confirm = false
     @State private var error = ""
 
-    var id: Int64 { plan?.id ?? food?.id ?? 0 }
+    var id: Int64 { plan?.id ?? 0 }
     var body: some View {
         NavigationStack {
             Form {
                 if let plan = Binding($plan) {
                     TextField("Session title",text:plan.title)
+                    if plan.wrappedValue.kind == "run" {
+                        Text("Include distance in the title, e.g. 5 mi run. Planned miles reserve part of your goal until Garmin syncs.")
+                            .font(.caption).foregroundStyle(Color.muted)
+                    }
                     dayPicker(plan.date)
                     Picker("Type",selection:plan.kind) {
                         Text("Run").tag("run")
@@ -138,11 +152,6 @@ private struct LogForm: View {
                         ForEach(["planned","completed","skipped"],id:\.self) { Text($0.capitalized).tag($0) }
                     }
                     Section("Notes") { TextField("Optional",text:plan.notes,axis:.vertical) }
-                }
-                if let food = Binding($food) {
-                    dayPicker(food.date)
-                    TextField("Meal",text:food.description,axis:.vertical)
-                    TextField("Protein (g)",value:food.proteinG,format:.number).keyboardType(.decimalPad)
                 }
                 if let binding = Binding($activity), let a = activity {
                     Section(a.activityName) {
@@ -158,12 +167,18 @@ private struct LogForm: View {
                         if let hr = a.maxHR { LabeledContent("Peak heart rate",value:"\(Int(hr)) bpm") }
                         if let h = a.elevationGain { LabeledContent("Elevation gain",value:"\(Int(h*3.28084)) ft") }
                     }
+                    if let estimate = WeeklyPlan.runEstimate(for: a, history: store.activities) {
+                        Section("Run estimate") {
+                            Label(estimate.label, systemImage: "figure.run").foregroundStyle(Color.gold)
+                            Text(estimate.reason).font(.subheadline).foregroundStyle(Color.muted)
+                        }
+                    }
                     Section("Notes") { TextField("Add context",text:binding.notes,axis:.vertical) }
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
                 if id != 0 { Button("Delete",role:.destructive) { confirm = true } }
             }
-            .navigationTitle(plan != nil ? "Session plan" : food != nil ? "Food note" : "Garmin activity")
+            .navigationTitle(plan != nil ? "Session plan" : "Garmin activity")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("Cancel") { dismiss() } }
@@ -183,11 +198,10 @@ private struct LogForm: View {
         Task {
             defer { saving = false }
             do {
-                let route = (plan != nil ? "plans" : "food") + (id == 0 ? "" : "/\(id)")
+                let route = "plans" + (id == 0 ? "" : "/\(id)")
                 if deleting { try await store.write("DELETE",route) }
                 else if let a = activity { try await store.write("PUT","activities/\(a.id)/notes",["notes":a.notes]) }
                 else if let plan { try await store.write(id == 0 ? "POST" : "PUT",route,plan) }
-                else if let food { try await store.write(id == 0 ? "POST" : "PUT",route,food) }
                 dismiss()
             } catch { self.error = error.localizedDescription }
         }
