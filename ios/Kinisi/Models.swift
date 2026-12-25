@@ -9,12 +9,18 @@ extension Color {
             return UIColor(red: CGFloat(n >> 16) / 255, green: CGFloat((n >> 8) & 255) / 255, blue: CGFloat(n & 255) / 255, alpha: 1)
         })
     }
-    static let paper = pair(0xFAF9F6, 0x151518)
-    static let ink = pair(0x222126, 0xF4F1EC)
-    static let muted = pair(0x65636B, 0xABA9B1)
-    static let panel = pair(0xF0EFED, 0x242429)
-    static let iris = pair(0x695495, 0xBDACDF)
-    static let gold = pair(0x96601B, 0xE6BD78)
+    // Soft Space
+    static let paper = pair(0xF7F8FF, 0x101426)
+    static let ink = pair(0x141B38, 0xF4F6FF)
+    static let muted = pair(0x505974, 0xB7C1DE)
+    static let panel = pair(0xE9EDFB, 0x1C233D)
+    static let iris = pair(0x354A9D, 0xAFBEFF)
+    static let gold = pair(0x963F26, 0xFFB79C)
+    static let sessionGlow = LinearGradient(
+        colors: [pair(0xC1CFFF, 0x293B73), pair(0xD6DEFF, 0x232E59),
+                 pair(0xEFF3FF, 0x20263F), pair(0xFFCEBC, 0x58333B)],
+        startPoint: UnitPoint(x: 0.35, y: 0), endPoint: UnitPoint(x: 0.55, y: 1)
+    )
 }
 
 #endif

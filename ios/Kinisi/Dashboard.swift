@@ -484,8 +484,7 @@ private struct SessionSpotlight: View {
         .font(.subheadline.bold()).buttonStyle(SessionButtonStyle())
         .padding(18)
         .background(
-            LinearGradient(colors: [Color.iris.opacity(0.16), Color.iris.opacity(0.065)],
-                           startPoint: .topTrailing, endPoint: .bottomLeading),
+            Color.sessionGlow,
             in: RoundedRectangle(cornerRadius: 26, style: .continuous)
         )
     }
