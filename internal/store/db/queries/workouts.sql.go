@@ -11,7 +11,7 @@ import (
 )
 
 const addSet = `-- name: AddSet :exec
-INSERT INTO sets (workout_id, position, exercise, reps, weight, unit, completed, exercise_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sets (workout_id, position, exercise, reps, weight, unit, completed, exercise_id, rir) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type AddSetParams struct {
@@ -23,6 +23,7 @@ type AddSetParams struct {
 	Unit       string          `json:"unit"`
 	Completed  int64           `json:"completed"`
 	ExerciseID sql.NullString  `json:"exercise_id"`
+	Rir        sql.NullInt64   `json:"rir"`
 }
 
 func (q *Queries) AddSet(ctx context.Context, arg AddSetParams) error {
@@ -35,6 +36,7 @@ func (q *Queries) AddSet(ctx context.Context, arg AddSetParams) error {
 		arg.Unit,
 		arg.Completed,
 		arg.ExerciseID,
+		arg.Rir,
 	)
 	return err
 }
@@ -71,7 +73,7 @@ func (q *Queries) DeleteWorkoutSets(ctx context.Context, workoutID int64) error 
 }
 
 const listWorkoutSets = `-- name: ListWorkoutSets :many
-SELECT w.id, w.date, w.title, w.garmin_activity_id, s.exercise, s.exercise_id, s.reps, s.weight, s.unit, s.completed
+SELECT w.id, w.date, w.title, w.garmin_activity_id, s.exercise, s.exercise_id, s.reps, s.weight, s.unit, s.completed, s.rir
 FROM workouts w LEFT JOIN sets s ON s.workout_id = w.id
 WHERE w.date >= ? AND w.date <= ?
 ORDER BY w.date, w.id, s.position
@@ -93,6 +95,7 @@ type ListWorkoutSetsRow struct {
 	Weight           sql.NullFloat64 `json:"weight"`
 	Unit             sql.NullString  `json:"unit"`
 	Completed        sql.NullInt64   `json:"completed"`
+	Rir              sql.NullInt64   `json:"rir"`
 }
 
 func (q *Queries) ListWorkoutSets(ctx context.Context, arg ListWorkoutSetsParams) ([]ListWorkoutSetsRow, error) {
@@ -115,6 +118,7 @@ func (q *Queries) ListWorkoutSets(ctx context.Context, arg ListWorkoutSetsParams
 			&i.Weight,
 			&i.Unit,
 			&i.Completed,
+			&i.Rir,
 		); err != nil {
 			return nil, err
 		}

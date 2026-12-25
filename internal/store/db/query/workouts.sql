@@ -11,10 +11,10 @@ DELETE FROM workouts WHERE id = ?;
 DELETE FROM sets WHERE workout_id = ?;
 
 -- name: AddSet :exec
-INSERT INTO sets (workout_id, position, exercise, reps, weight, unit, completed, exercise_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO sets (workout_id, position, exercise, reps, weight, unit, completed, exercise_id, rir) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListWorkoutSets :many
-SELECT w.id, w.date, w.title, w.garmin_activity_id, s.exercise, s.exercise_id, s.reps, s.weight, s.unit, s.completed
+SELECT w.id, w.date, w.title, w.garmin_activity_id, s.exercise, s.exercise_id, s.reps, s.weight, s.unit, s.completed, s.rir
 FROM workouts w LEFT JOIN sets s ON s.workout_id = w.id
 WHERE w.date >= ? AND w.date <= ?
 ORDER BY w.date, w.id, s.position;

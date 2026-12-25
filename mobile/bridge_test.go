@@ -22,13 +22,18 @@ func TestMobileRoundTrip(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
-	const workout = `{"date":"2026-12-23","title":"Upper","sets":[{"exercise":"Bench Press","weight":135,"reps":8,"unit":"lb","completed":true},{"exercise":"Bench Press","weight":135,"reps":8,"unit":"lb","completed":false}]}`
+	const workout = `{"date":"2026-12-23","title":"Upper","sets":[{"exercise":"Bench Press","weight":135,"reps":8,"unit":"lb","completed":true,"rir":0},{"exercise":"Bench Press","weight":135,"reps":8,"unit":"lb","completed":false}]}`
 	const list = "/api/workouts?from=2026-12-21&to=2026-12-27"
 	if _, err := e.Request("POST", "/api/workouts", workout); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.Request("GET", "/api/forecast?from=2026-12-24", ""); err != nil {
 		t.Fatal(err)
+	}
+	preview, err := e.Request("GET", "/api/progression?from=2026-12-24&exercise=Bench%20Press", "")
+	var next training.Recommendation
+	if err != nil || json.Unmarshal([]byte(preview), &next) != nil || len(next.Sets) != 1 || next.Sets[0].RIR != nil || *next.Sets[0].Completed {
+		t.Fatalf("invalid next-lift preview: %s %v", preview, err)
 	}
 	export := filepath.Join(dir, "Kinisi's copy.db")
 	if err := e.Export(export); err != nil {
@@ -55,6 +60,9 @@ func TestMobileRoundTrip(t *testing.T) {
 	}
 	if len(rows) != 1 || len(rows[0].Sets) != 2 || !*rows[0].Sets[0].Completed || *rows[0].Sets[1].Completed {
 		t.Fatalf("incorrect export: %s", body)
+	}
+	if !strings.Contains(body, `"rir":0`) {
+		t.Fatalf("lost zero reps in reserve in backup: %s", body)
 	}
 	if err := e.Close(); err != nil {
 		t.Fatal(err)

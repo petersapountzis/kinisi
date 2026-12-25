@@ -56,7 +56,7 @@ func Forecast(today time.Time, history []Workout, blocked map[string]bool) []Sug
 		if len(session.exercises) == 0 || date.After(today) {
 			// An accepted draft reserves its split without teaching the
 			// weekday model or becoming a source of loads or exercises.
-			if session.split != "" && len(w.Sets) > 0 {
+			if !date.Before(today) && session.split != "" && len(w.Sets) > 0 {
 				reservations = append(reservations, liftSession{date: date, split: session.split})
 			}
 			continue
@@ -67,7 +67,7 @@ func Forecast(today time.Time, history []Workout, blocked map[string]bool) []Sug
 		}
 	}
 	slices.SortStableFunc(sessions, func(a, b liftSession) int { return a.date.Compare(b.date) })
-	schedule := liftWeekdays(sessions)
+	schedule := liftWeekdays(today, sessions)
 	balance := slices.Concat(sessions, reservations)
 	for offset := 0; offset < 7; offset++ {
 		date := today.AddDate(0, 0, offset)
@@ -75,11 +75,17 @@ func Forecast(today time.Time, history []Workout, blocked map[string]bool) []Sug
 		if occupied[key] || blocked[key] || !schedule[date.Weekday()] {
 			continue
 		}
-		split, reason := chooseSplit(date, balance)
+		split, reason := chooseSplit(date, balance, len(schedule))
 		if split == "" {
 			continue
 		}
+		if len(sessions) < 4 {
+			reason = "Early estimate from limited history."
+		}
 		exercises, source := templateFor(date, split, sessions)
+		if len(exercises) == 0 {
+			continue
+		}
 		suggestion := Suggestion{Date: key, Title: split, Reason: reason + " " + source}
 		// The latest per-exercise histories can come from different
 		// workouts. Their combined size may exceed the editor limit.
@@ -104,89 +110,140 @@ func Forecast(today time.Time, history []Workout, blocked map[string]bool) []Sug
 	return result
 }
 
-// A recurring training day can displace a default. One unusual workout
-// cannot change the cadence, and multiple entries on one date count once.
-func liftWeekdays(sessions []liftSession) map[time.Weekday]bool {
+// Count distinct dates. Learn the frequency from two matching complete
+// weeks, with four days as the initial upper/lower cadence. Recent weekday
+// choices outweigh older ones, but one off-schedule session cannot displace
+// a default day.
+func liftWeekdays(today time.Time, sessions []liftSession) map[time.Weekday]bool {
 	preference := []time.Weekday{time.Monday, time.Tuesday, time.Thursday, time.Friday, time.Wednesday, time.Saturday, time.Sunday}
-	var frequency [7]int
+	monday := today.AddDate(0, 0, -(int(today.Weekday())+6)%7)
+	var frequency, score [7]int
+	var weeks [2]int
 	for i, s := range sessions {
-		if i == 0 || !s.date.Equal(sessions[i-1].date) {
-			frequency[s.date.Weekday()]++
+		if i > 0 && sessions[i-1].date.Equal(s.date) {
+			continue
+		}
+		weekday := s.date.Weekday()
+		frequency[weekday]++
+		score[weekday]++
+		if !s.date.Before(today.AddDate(0, 0, -28)) {
+			score[weekday] += 3
+		}
+		if s.date.Before(monday) && !s.date.Before(monday.AddDate(0, 0, -14)) {
+			if s.date.Before(monday.AddDate(0, 0, -7)) {
+				weeks[0]++
+			} else {
+				weeks[1]++
+			}
 		}
 	}
-	score := func(day time.Weekday) int { return max(1, frequency[day]) }
-	slices.SortStableFunc(preference, func(a, b time.Weekday) int { return score(b) - score(a) })
+	count := 4
+	if weeks[0] > 0 && weeks[0] == weeks[1] {
+		count = weeks[0]
+	}
+	for day, n := range frequency {
+		if n < 2 {
+			score[day] = 0
+		}
+	}
+	slices.SortStableFunc(preference, func(a, b time.Weekday) int { return score[b] - score[a] })
 	days := map[time.Weekday]bool{}
-	for _, day := range preference[:4] {
+	for _, day := range preference[:count] {
 		days[day] = true
 	}
 	return days
 }
 
-func chooseSplit(date time.Time, sessions []liftSession) (string, string) {
+func chooseSplit(date time.Time, sessions []liftSession, weeklyLimit int) (string, string) {
 	monday := date.AddDate(0, 0, -(int(date.Weekday())+6)%7)
 	weekly := map[string]int{}
 	prior := map[string]int{}
-	nextMonday := monday.AddDate(0, 0, 7)
+	days := map[time.Time]bool{}
 	pattern := map[string]int{}
-	last := ""
-	var lastDate time.Time
+	known := map[string]bool{}
+	recovering := map[string]bool{}
+	var last liftSession
 	for _, s := range sessions {
-		if !s.date.Before(monday) && s.date.Before(nextMonday) {
+		if !s.date.Before(monday) && s.date.Before(monday.AddDate(0, 0, 7)) {
+			days[s.date] = true
 			weekly[s.split]++
 			if s.date.Before(date) {
 				prior[s.split]++
-				if s.date.After(lastDate) {
-					last, lastDate = s.split, s.date
-				}
 			}
 		}
-		if len(s.exercises) > 0 && s.date.Weekday() == date.Weekday() {
-			pattern[s.split]++
+		if s.date.Before(date) && s.date.After(last.date) {
+			last = s
+		}
+		// Include adjacent accepted sessions even across a week boundary.
+		if s.date.Equal(date.AddDate(0, 0, -1)) || s.date.Equal(date.AddDate(0, 0, 1)) {
+			recovering[s.split] = true
+		}
+		if len(s.exercises) > 0 {
+			known[s.split] = true
+			if s.date.Weekday() == date.Weekday() && !s.date.Before(date.AddDate(0, 0, -42)) {
+				pattern[s.split]++
+			}
 		}
 	}
-	if weekly[upperDay]+weekly[lowerDay]+weekly[fullDay] >= 4 {
+	if len(days) >= weeklyLimit || recovering[fullDay] {
 		return "", ""
 	}
+	allowed := func(kind string) bool {
+		if !known[kind] || recovering[kind] {
+			return false
+		}
+		if kind == fullDay {
+			return len(recovering) == 0
+		}
+		return weekly[kind] < (weeklyLimit+1)/2
+	}
 	for _, kind := range []string{upperDay, lowerDay, fullDay} {
-		if pattern[kind] >= 2 && 2*pattern[kind] > pattern[upperDay]+pattern[lowerDay]+pattern[fullDay] && (kind == fullDay || weekly[kind] < 2) {
-			return kind, fmt.Sprintf("%d previous %ss followed this split.", pattern[kind], date.Weekday())
+		if allowed(kind) && pattern[kind] >= 2 && 2*pattern[kind] > pattern[upperDay]+pattern[lowerDay]+pattern[fullDay] {
+			return kind, fmt.Sprintf("Based on %d recent %ss.", pattern[kind], date.Weekday())
 		}
 	}
-	// A later reservation should not reshuffle earlier suggestions unless
-	// the split is already full. Preserve the chronological alternation.
-	if weekly[upperDay] >= 2 {
-		return lowerDay, "Two upper days are already accounted for this week."
+	// The last split carries across Sunday. Later accepted workouts reserve
+	// capacity without changing the order of an earlier pair.
+	a, b := upperDay, lowerDay
+	if prior[upperDay] > prior[lowerDay] || (prior[upperDay] == prior[lowerDay] && last.split == upperDay) {
+		a, b = b, a
 	}
-	if weekly[lowerDay] >= 2 {
-		return upperDay, "Two lower days are already accounted for this week."
-	}
-	kind := upperDay
-	if last == "" {
-		if date.Weekday() == time.Tuesday || date.Weekday() == time.Friday {
-			kind = lowerDay
+	for _, kind := range []string{a, b, fullDay} {
+		if !allowed(kind) {
+			continue
 		}
-		return kind, "Starting from two upper and two lower days a week."
+		if len(recovering) > 0 {
+			return kind, "Alternating muscle groups on consecutive days."
+		}
+		if kind == fullDay {
+			return kind, "Following your full-body routine."
+		}
+		return kind, "Following your recent lifting rotation."
 	}
-	if prior[upperDay] > prior[lowerDay] || (prior[upperDay] == prior[lowerDay] && last == upperDay) {
-		kind = lowerDay
-	}
-	return kind, "Balancing upper and lower days across this week."
+	return "", ""
 }
 
 // Prefer the most recent matching weekday to preserve alternating A/B
 // movements. Only sessions with completed sets enter this list.
 func templateFor(date time.Time, split string, sessions []liftSession) ([]string, string) {
 	var latest *liftSession
+	var secondDay time.Time
 	for i := len(sessions) - 1; i >= 0; i-- {
 		s := &sessions[i]
 		if s.split != split {
 			continue
 		}
+		// Stop using an old weekday template after two newer sessions
+		// of the same split. A/B rotations still match the prior week.
 		if latest == nil {
 			latest = s
+		} else if !s.date.Equal(latest.date) {
+			if !secondDay.IsZero() && !s.date.Equal(secondDay) {
+				break
+			}
+			secondDay = s.date
 		}
-		if s.date.Weekday() == date.Weekday() {
+		if s.date.Weekday() == date.Weekday() && !s.date.Before(date.AddDate(0, 0, -21)) {
 			latest = s
 			break
 		}
@@ -194,10 +251,7 @@ func templateFor(date time.Time, split string, sessions []liftSession) ([]string
 	if latest != nil {
 		return latest.exercises, "Exercises from " + latest.date.Format("Jan 2, 2006") + "."
 	}
-	if split == lowerDay {
-		return []string{"Leg Press", "Leg Curl", "Hip Thrust"}, "Starter exercises. Review each target before accepting."
-	}
-	return []string{"Bench Press", "Seated Cable Row", "Dumbbell Shoulder Press"}, "Starter exercises. Review each target before accepting."
+	return nil, ""
 }
 
 func isTherapy(title string) bool {
@@ -235,12 +289,12 @@ func classifyLift(date time.Time, w Workout) liftSession {
 				}
 			}
 		}
-		for _, part := range []string{"squat", "deadlift", "leg ", "lunge", "calf", "hip thrust", "rdl"} {
+		for _, part := range []string{"squat", "deadlift", "leg ", "lunge", "calf", "hip thrust", "rdl", "bss", "hamstring", "glute"} {
 			if strings.Contains(key, part) {
 				lower = true
 			}
 		}
-		for _, part := range []string{"bench", "row", "pull-up", "pulldown", "shoulder", "bicep", "tricep", "overhead press"} {
+		for _, part := range []string{"bench", "row", "pull-up", "pullup", "pull up", "chin-up", "dips", "pulldown", "shoulder", "bicep", "tricep", "overhead press"} {
 			if strings.Contains(key, part) {
 				upper = true
 			}

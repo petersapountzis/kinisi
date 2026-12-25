@@ -11,6 +11,22 @@ import (
 )
 
 func forecastRoutes(mux *http.ServeMux, store Storage) {
+	mux.HandleFunc("GET /api/progression", func(w http.ResponseWriter, r *http.Request) {
+		today, err := time.Parse(time.DateOnly, r.URL.Query().Get("from"))
+		name := strings.TrimSpace(r.URL.Query().Get("exercise"))
+		if err != nil || len(name) == 0 || len(name) > 100 {
+			http.Error(w, "invalid exercise or date", http.StatusBadRequest)
+			return
+		}
+		history, err := store.List(r.Context(), today.AddDate(0, 0, -84).Format(time.DateOnly), today.Format(time.DateOnly))
+		if err != nil {
+			http.Error(w, "could not load training history", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(training.Recommend(name, history))
+	})
 	mux.HandleFunc("GET /api/forecast", func(w http.ResponseWriter, r *http.Request) {
 		// Use the client's local calendar day even if the server is in another zone.
 		today, err := time.Parse(time.DateOnly, r.URL.Query().Get("from"))

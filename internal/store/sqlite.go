@@ -70,7 +70,7 @@ func (s *Store) Save(ctx context.Context, w *training.Workout) error {
 		}
 	}
 	for i, set := range w.Sets {
-		if err = q.AddSet(ctx, queries.AddSetParams{WorkoutID: w.ID, Position: int64(i), Exercise: set.Exercise, Reps: nullableInt(set.Reps), Weight: nullable(set.Weight), Unit: set.Unit, Completed: boolInt(*set.Completed), ExerciseID: nullableString(set.ExerciseID)}); err != nil {
+		if err = q.AddSet(ctx, queries.AddSetParams{WorkoutID: w.ID, Position: int64(i), Exercise: set.Exercise, Reps: nullableInt(set.Reps), Rir: nullableInt(set.RIR), Weight: nullable(set.Weight), Unit: set.Unit, Completed: boolInt(*set.Completed), ExerciseID: nullableString(set.ExerciseID)}); err != nil {
 			return err
 		}
 	}
@@ -92,7 +92,7 @@ func (s *Store) List(ctx context.Context, from, to string) ([]training.Workout, 
 			last = row.ID
 		}
 		if row.Exercise.Valid {
-			out[len(out)-1].Sets = append(out[len(out)-1].Sets, training.Set{Exercise: row.Exercise.String, ExerciseID: optionalString(row.ExerciseID), Reps: optionalInt(row.Reps), Weight: optional(row.Weight), Unit: row.Unit.String, Completed: optionalBool(row.Completed)})
+			out[len(out)-1].Sets = append(out[len(out)-1].Sets, training.Set{Exercise: row.Exercise.String, ExerciseID: optionalString(row.ExerciseID), Reps: optionalInt(row.Reps), RIR: optionalInt(row.Rir), Weight: optional(row.Weight), Unit: row.Unit.String, Completed: optionalBool(row.Completed)})
 		}
 	}
 	return out, nil

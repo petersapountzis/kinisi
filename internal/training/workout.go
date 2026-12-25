@@ -15,6 +15,7 @@ type Set struct {
 	Reps       *int     `json:"reps"`
 	Weight     *float64 `json:"weight"`
 	Unit       string   `json:"unit"`
+	RIR        *int     `json:"rir,omitempty"`
 	Completed  *bool    `json:"completed,omitempty"`
 }
 type Workout struct {
@@ -58,6 +59,9 @@ func (w *Workout) Validate() error {
 		}
 		if (s.Reps != nil && (*s.Reps < 1 || *s.Reps > 1000)) || (s.Weight != nil && (*s.Weight < 0 || *s.Weight > 10000)) {
 			return errors.New("enter valid reps and weight")
+		}
+		if s.RIR != nil && (*s.RIR < 0 || *s.RIR > 5) {
+			return errors.New("reps in reserve must be between 0 and 5")
 		}
 		if s.Completed == nil {
 			completed := s.Reps != nil && s.Weight != nil

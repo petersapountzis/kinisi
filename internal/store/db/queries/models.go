@@ -57,8 +57,9 @@ type Set struct {
 	Reps       sql.NullInt64   `json:"reps"`
 	Weight     sql.NullFloat64 `json:"weight"`
 	Unit       string          `json:"unit"`
-	Completed  int64           `json:"completed"`
 	ExerciseID sql.NullString  `json:"exercise_id"`
+	Completed  int64           `json:"completed"`
+	Rir        sql.NullInt64   `json:"rir"`
 }
 
 type Workout struct {

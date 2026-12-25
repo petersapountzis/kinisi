@@ -318,6 +318,7 @@ function addExercise(group=null) {
    input.addEventListener('input',changed);
    input.addEventListener('change',changed);
   }
+  if(set?.rir != null) row.dataset.rir=String(set.rir);
   const done=$('[name=completed]',row);done.checked=set?.completed===true;const syncRequired=()=>{for(const field of ['reps','weight'])$(`[name=${field}]`,row).required=done.checked};done.addEventListener('change',syncRequired);syncRequired();
   $('.remove-set',row).addEventListener('click',()=>{if(card.querySelectorAll('.set-row').length===1){alert('An exercise needs at least one set. Remove the exercise if needed.');return;}row.remove();numberRows();});
   $('.exercise-sets',card).append(row);
@@ -384,7 +385,7 @@ form.addEventListener('submit',async event=>{
  event.preventDefault();
  if(editorOperation||!editor.open||!editorDirty())return;
  const cards=[...form.querySelectorAll('.exercise-card')];
- const sets=cards.flatMap(card=>[...card.querySelectorAll('.set-row')].map(row=>({exercise:$('[name=exercise]',card).value,exercise_id:$('[name=exercise_id]',card).value||null,reps:$('[name=reps]',row).value===''?null:Number($('[name=reps]',row).value),weight:$('[name=weight]',row).value===''?null:Number($('[name=weight]',row).value),unit:$('[name=unit]',row).value,completed:$('[name=completed]',row).checked})));
+ const sets=cards.flatMap(card=>[...card.querySelectorAll('.set-row')].map(row=>({exercise:$('[name=exercise]',card).value,exercise_id:$('[name=exercise_id]',card).value||null,reps:$('[name=reps]',row).value===''?null:Number($('[name=reps]',row).value),weight:$('[name=weight]',row).value===''?null:Number($('[name=weight]',row).value),unit:$('[name=unit]',row).value,completed:$('[name=completed]',row).checked,rir:row.dataset.rir!==undefined && $('[name=completed]',row).checked ? Number(row.dataset.rir) : undefined})));
  if(sets.length>100){$('#form-error').textContent='A workout can contain at most 100 sets.';return;}
  const payload={date:form.elements.date.value,title:form.elements.title.value,garmin_activity_id:form.elements.garmin_activity_id.value?Number(form.elements.garmin_activity_id.value):null,sets};
  if(form.elements.garmin_activity_id.disabled){$('#form-error').textContent='Wait for Garmin activities to load.';return;}

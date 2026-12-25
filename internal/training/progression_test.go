@@ -112,3 +112,97 @@ func TestRecommendColdStart(t *testing.T) {
 		}
 	}
 }
+
+func TestRecommendRespectsReducedWeight(t *testing.T) {
+	lift := func(date string, lb float64, done bool) Workout {
+		return Workout{Date: date, Sets: []Set{progressionSet("DB Bench", 8, lb, done)}}
+	}
+	history := []Workout{lift("2026-12-19", 65, true), lift("2026-12-22", 80, false), lift("2026-12-05", 55, true), lift("2026-12-12", 70, true)}
+	rec := Recommend("DB Bench", history)
+	if *rec.Sets[0].Weight != 65 || !strings.Contains(rec.Reason, "moved down") {
+		t.Fatalf("expected repeat after reduction: %+v", rec)
+	}
+	history = append(history, lift("2026-12-26", 65, true))
+	rec = Recommend("DB Bench", history)
+	if *rec.Sets[0].Weight != 70 || !strings.Contains(rec.Reason, "per hand") {
+		t.Fatalf("expected progression: %+v", rec)
+	}
+}
+
+func TestRecommendBSSUsesCombinedWeight(t *testing.T) {
+	rec := Recommend("BSS", []Workout{{Sets: []Set{progressionSet("BSS", 8, 120, true)}}})
+	if *rec.Sets[0].Weight != 130 || !strings.Contains(rec.Reason, "total") {
+		t.Fatalf("unexpected BSS: %+v", rec)
+	}
+}
+
+func TestEffortGuidesTargetsWithoutCopyingRIR(t *testing.T) {
+	const name = "Bench Press"
+	zero, two, five := 0, 2, 5
+	for _, tc := range []struct {
+		title                 string
+		first, second         *int
+		reps                  int
+		wantWeight            float64
+		wantFirst, wantSecond int
+	}{
+		{"failure", &zero, &two, 8, 185, 8, 8},
+		{"spare", &two, &five, 7, 185, 8, 7},
+		{"unknown", nil, &five, 7, 185, 7, 7},
+		{"increase", &two, &two, 8, 195, 6, 6},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			a, b := progressionSet(name, tc.reps, 185, true), progressionSet(name, tc.reps, 185, true)
+			a.RIR, b.RIR = tc.first, tc.second
+			got := Recommend(name, []Workout{{Sets: []Set{a, b}}})
+			if len(got.Sets) != 2 || *got.Sets[0].Reps != tc.wantFirst || *got.Sets[1].Reps != tc.wantSecond {
+				t.Fatalf("bad rep targets: %+v", got)
+			}
+			for _, s := range got.Sets {
+				if *s.Weight != tc.wantWeight || *s.Completed || s.RIR != nil {
+					t.Fatalf("bad draft: %+v", got)
+				}
+			}
+		})
+	}
+}
+
+func TestProgressionUsesComparableSessions(t *testing.T) {
+	const name = "Barbell Squat"
+	lift := func(date string, lb float64, reps ...int) Workout {
+		w := Workout{Date: date}
+		for _, n := range reps {
+			w.Sets = append(w.Sets, progressionSet(name, n, lb, true))
+		}
+		return w
+	}
+	latest := lift("2026-12-21", 185, 7, 6)
+	steady := []Workout{latest, lift("2026-12-07", 185, 7, 6), lift("2026-12-14", 185, 7, 6)}
+	rec := Recommend(name, steady)
+	if !strings.Contains(rec.Reason, "Plateau") || *rec.Sets[0].Reps != 7 || *rec.Sets[1].Reps != 7 || *rec.Sets[1].Weight != 185 {
+		t.Fatalf("expected a single rep: %+v", rec)
+	}
+	declining := []Workout{latest, lift("2026-12-07", 185, 8, 8), lift("2026-12-14", 185, 7, 7)}
+	rec = Recommend(name, declining)
+	if !strings.Contains(rec.Reason, "16 → 14 → 13") || *rec.Sets[0].Weight != 175 || *rec.Sets[1].Weight != 175 {
+		t.Fatalf("expected barbell deload: %+v", rec)
+	}
+	rehab := lift("2026-12-14", 185, 7, 7)
+	rehab.Title = "Rehab"
+	partial := lift("2026-12-14", 185, 7, 7, 7)
+	*partial.Sets[2].Completed = false
+	for _, mid := range []Workout{rehab, partial, lift("2026-12-14", 185, 5, 5, 5), lift("2026-12-14", 175, 7, 7), lift("2026-12-21", 185, 7, 7)} {
+		declining[2] = mid
+		rec = Recommend(name, declining)
+		if *rec.Sets[0].Weight != 185 || strings.Contains(rec.Reason, "fell") {
+			t.Fatalf("misleading trend from %+v: %+v", mid, rec)
+		}
+	}
+	paced := append(steady,
+		lift("2026-11-01", 165, 7), lift("2026-11-03", 165, 7), lift("2026-11-05", 165, 7), lift("2026-11-07", 165, 8),
+		lift("2026-11-11", 175, 7), lift("2026-11-13", 175, 7), lift("2026-11-15", 175, 7), lift("2026-11-17", 175, 8))
+	rec = Recommend(name, paced)
+	if !strings.Contains(rec.Reason, "every 4 sessions") || strings.Contains(rec.Reason, "Plateau") || *rec.Sets[1].Reps != 6 {
+		t.Fatalf("did not learn own pace: %+v", rec)
+	}
+}

@@ -47,21 +47,21 @@ func TestForecastColdStartAndOccupiedDates(t *testing.T) {
 	monday := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
 	history := []Workout{forecastLift("2026-12-17", "Lower Rehab", "Leg Press"), {Date: "2026-12-21", Title: "Draft"}}
 	got := Forecast(monday, history, map[string]bool{"2026-12-24": true})
+	if len(got) != 0 {
+		t.Fatalf("invented exercises without training history: %+v", got)
+	}
+	history = append(history, forecastLift("2026-12-15", "Lower", "Squat"), forecastLift("2026-12-14", "Upper", "Bench Press"))
+	got = Forecast(monday, history, map[string]bool{"2026-12-24": true})
 	if len(got) != 2 || got[0].Date != "2026-12-22" || got[1].Date != "2026-12-25" {
 		t.Fatalf("occupied dates: %+v", got)
 	}
 	for _, day := range got {
-		if !strings.Contains(day.Reason, "Starter") || len(day.Exercises) == 0 {
-			t.Fatalf("starter missing: %+v", day)
+		if !strings.Contains(day.Reason, "limited history") {
+			t.Fatalf("missing uncertainty: %+v", day)
 		}
 		for _, e := range day.Exercises {
-			if e.ExerciseID == nil || len(e.Sets) == 0 {
-				t.Fatalf("unlinked starter: %+v", e)
-			}
-			for _, s := range e.Sets {
-				if s.Weight != nil || s.Completed == nil || *s.Completed {
-					t.Fatalf("starter set: %+v", s)
-				}
+			if e.Exercise != "Squat" && e.Exercise != "Bench Press" {
+				t.Fatalf("unexpected movement: %+v", e)
 			}
 		}
 	}
@@ -76,7 +76,7 @@ func TestForecastRecurrentFullBody(t *testing.T) {
 	}
 	wednesday := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
 	got := Forecast(wednesday, history, nil)
-	if len(got) != 4 || got[0].Date != "2026-12-23" || got[0].Title != "Full body" || len(got[0].Exercises) != 2 {
+	if len(got) != 1 || got[0].Date != "2026-12-23" || got[0].Title != "Full body" || len(got[0].Exercises) != 2 {
 		t.Fatalf("did not learn full-body Wednesday: %+v", got)
 	}
 }
@@ -86,16 +86,16 @@ func TestForecastAcceptedDraftOnlyAffectsSchedule(t *testing.T) {
 	for _, title := range []string{"Upper body", "Lower body"} {
 		draft := forecastLift("2026-12-28", title, "Bench Press")
 		*draft.Sets[0].Completed = false
-		got := Forecast(today, []Workout{draft}, nil)
+		got := Forecast(today, []Workout{forecastLift("2026-12-14", "Upper", "Rows"), forecastLift("2026-12-15", "Lower", "Squat"), draft}, nil)
 		if len(got) != 3 || got[0].Date != "2026-12-29" || got[0].Title == title {
 			t.Fatalf("draft did not reserve split: %+v", got)
 		}
 		for _, day := range got {
-			if !strings.Contains(day.Reason, "Starter") {
+			if len(day.Exercises) == 0 {
 				t.Fatalf("learned exercises from draft: %+v", day)
 			}
 			for _, e := range day.Exercises {
-				if e.Sets[0].Weight != nil {
+				if e.Exercise == "Bench Press" || e.Sets[0].Weight == nil {
 					t.Fatal("draft weight was used")
 				}
 			}
@@ -125,7 +125,7 @@ func TestForecastPreservesEarlierDaysWhenThursdayAccepted(t *testing.T) {
 	today := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
 	draft := forecastLift("2026-12-24", "Upper body", "Bench Press")
 	*draft.Sets[0].Completed = false
-	got := Forecast(today, []Workout{draft}, nil)
+	got := Forecast(today, []Workout{forecastLift("2026-12-14", "Upper", "Rows"), forecastLift("2026-12-15", "Lower", "Squat"), draft}, nil)
 	if len(got) != 3 || got[0].Title != upperDay || got[1].Title != lowerDay || got[2].Title != lowerDay {
 		t.Fatalf("wrong balance: %+v", got)
 	}
@@ -140,5 +140,47 @@ func TestForecastRehabBlocksStaleProgression(t *testing.T) {
 	rec := got[0].Exercises[0]
 	if rec.Exercise != "Barbell Squat" || rec.Sets[0].Weight != nil || rec.Sets[0].Reps != nil || rec.Increment != 0 || !strings.Contains(rec.Reason, "rehab") {
 		t.Fatalf("expected manual review after rehab: %+v", rec)
+	}
+}
+
+func TestForecastThreeFullBodyDays(t *testing.T) {
+	history := []Workout{}
+	for _, date := range []string{"2026-12-07", "2026-12-09", "2026-12-11", "2026-12-14", "2026-12-16", "2026-12-18"} {
+		history = append(history, forecastLift(date, "Full body", "Bench Press"))
+	}
+	monday := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	got := Forecast(monday, history, nil)
+	if len(got) != 3 {
+		t.Fatalf("wanted three sessions: %+v", got)
+	}
+	for i, s := range got {
+		if s.Title != fullDay || s.Date != monday.AddDate(0, 0, i*2).Format(time.DateOnly) {
+			t.Fatalf("unexpected day: %+v", s)
+		}
+	}
+}
+
+func TestForecastRecoveryAcrossWeekBoundary(t *testing.T) {
+	monday := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	history := []Workout{forecastLift("2026-12-07", "Upper", "Rows"), forecastLift("2026-12-14", "Upper", "Rows"), forecastLift("2026-12-15", "Lower", "Squat"), forecastLift("2026-12-20", "Upper", "Bench Press")}
+	got := Forecast(monday, history, nil)
+	if len(got) == 0 || got[0].Title != lowerDay || got[0].Date != "2026-12-21" {
+		t.Fatalf("did not respect Sunday: %+v", got)
+	}
+	history[3].Title = fullDay
+	got = Forecast(monday, history, nil)
+	if len(got) == 0 || got[0].Date != "2026-12-22" {
+		t.Fatalf("expected a gap after full body: %+v", got)
+	}
+}
+
+func TestForecastLearnsSubstitutionAndIgnoresAbandonedDraft(t *testing.T) {
+	monday := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	draft := forecastLift("2026-12-20", "Upper", "Bench Press")
+	*draft.Sets[0].Completed = false
+	history := []Workout{forecastLift("2026-12-07", "Upper", "Bench Press"), forecastLift("2026-12-10", "Upper", "DB Bench"), forecastLift("2026-12-17", "Upper", "DB Bench"), draft}
+	got := Forecast(monday, history, nil)
+	if len(got) == 0 || got[0].Date != "2026-12-21" || got[0].Exercises[0].Exercise != "DB Bench" {
+		t.Fatalf("stale movement: %+v", got)
 	}
 }
