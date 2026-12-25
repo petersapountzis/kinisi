@@ -1,0 +1,91 @@
+package mobile
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/petersapountzis/kinisi/internal/training"
+)
+
+func TestMobileRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "Kinisi trial.db")
+	e, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	const workout = `{"date":"2026-12-23","title":"Upper","sets":[{"exercise":"Bench Press","weight":135,"reps":8,"unit":"lb","completed":true},{"exercise":"Bench Press","weight":135,"reps":8,"unit":"lb","completed":false}]}`
+	const list = "/api/workouts?from=2026-12-21&to=2026-12-27"
+	if _, err := e.Request("POST", "/api/workouts", workout); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Request("GET", "/api/forecast?from=2026-12-24", ""); err != nil {
+		t.Fatal(err)
+	}
+	export := filepath.Join(dir, "Kinisi's copy.db")
+	if err := e.Export(export); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Export(export); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("overwrite allowed: %v", err)
+	}
+	if body, err := e.Request("DELETE", "/api/workouts/1", ""); err != nil || body != "" {
+		t.Fatalf("delete: %q %v", body, err)
+	}
+	restored, err := Open(export)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	body, err := restored.Request("GET", list, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []training.Workout
+	if err = json.Unmarshal([]byte(body), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || len(rows[0].Sets) != 2 || !*rows[0].Sets[0].Completed || *rows[0].Sets[1].Completed {
+		t.Fatalf("incorrect export: %s", body)
+	}
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Request("GET", list, ""); !errors.Is(err, errClosed) {
+		t.Fatal(err)
+	}
+	if err := e.Sync(""); !errors.Is(err, errClosed) {
+		t.Fatal(err)
+	}
+	if err := e.Export(export); !errors.Is(err, errClosed) {
+		t.Fatal(err)
+	}
+}
+
+func TestMobileErrors(t *testing.T) {
+	if _, err := Open(""); err == nil {
+		t.Fatal("missing path allowed")
+	}
+	e, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if _, err := e.Request("GET", "https://example.com/", ""); err == nil {
+		t.Fatal("accepted remote URL")
+	}
+	if _, err := e.Request("POST", "/api/workouts", "not JSON"); err == nil || !strings.Contains(err.Error(), "invalid workout") {
+		t.Fatalf("expected validation error, got %v", err)
+	}
+	if err := e.Sync(""); err == nil {
+		t.Fatal("missing Garmin key allowed")
+	}
+}

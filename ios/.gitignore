@@ -1,0 +1,6 @@
+.tools/
+Mobile.xcframework/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcuserdatad/

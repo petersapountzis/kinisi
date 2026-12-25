@@ -1,0 +1,129 @@
+// Package mobile exposes Kinisi's local Go API to Swift via gomobile bind.
+package mobile
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/petersapountzis/kinisi/internal/garmin"
+	"github.com/petersapountzis/kinisi/internal/store"
+	"github.com/petersapountzis/kinisi/internal/web"
+)
+
+// Engine owns one SQLite store. Swift keeps the Garmin key in Keychain.
+type Engine struct {
+	mu      sync.RWMutex
+	syncing sync.Mutex
+	db      *store.Store
+	api     http.Handler
+	path    string
+}
+
+var errClosed = errors.New("Kinisi database is closed")
+
+// Open creates or migrates a database at an absolute path in the app sandbox.
+func Open(path string) (*Engine, error) {
+	if !filepath.IsAbs(path) {
+		return nil, errors.New("expected an absolute database path")
+	}
+	uri := (&url.URL{Scheme: "file", Path: path}).String()
+	db, err := store.Open(uri)
+	if err != nil {
+		return nil, err
+	}
+	return &Engine{db: db, api: web.Handler(db), path: uri}, nil
+}
+
+// Request runs an API operation in-process. It never starts an HTTP listener.
+// Successful operations return JSON or the empty string for no-content responses.
+func (e *Engine) Request(method, path, body string) (string, error) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.db == nil {
+		return "", errClosed
+	}
+	if !strings.HasPrefix(path, "/api/") {
+		return "", errors.New("expected a local API path")
+	}
+	req, err := http.NewRequest(method, "http://kinisi.local"+path, strings.NewReader(body))
+	if err != nil {
+		return "", errors.New("invalid API request")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	e.api.ServeHTTP(response, req)
+	if response.Code < 200 || response.Code >= 300 {
+		return "", fmt.Errorf("Kinisi (%d): %s", response.Code, strings.TrimSpace(response.Body.String()))
+	}
+	return response.Body.String(), nil
+}
+
+// Sync retrieves Garmin activities without blocking local reads during download.
+func (e *Engine) Sync(key string) error {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.db == nil {
+		return errClosed
+	}
+	if !e.syncing.TryLock() {
+		return garmin.ErrSyncInProgress
+	}
+	defer e.syncing.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	syncer := garmin.Syncer{Client: garmin.NewClient(), Store: e.db, Key: key}
+	_, err := syncer.Sync(ctx)
+	return err
+}
+
+// Export writes a standalone snapshot, including any committed WAL data.
+// The caller must provide a fresh destination path.
+func (e *Engine) Export(path string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.db == nil {
+		return errClosed
+	}
+	if !filepath.IsAbs(path) {
+		return errors.New("expected an absolute export path")
+	}
+	conn, err := sql.Open("sqlite", e.path+"?mode=ro")
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	if err = file.Close(); err == nil {
+		_, err = conn.Exec("VACUUM INTO ?", path)
+	}
+	if err != nil {
+		_ = os.Remove(path)
+	}
+	return err
+}
+
+// Close waits for pending operations before releasing the database.
+func (e *Engine) Close() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.db == nil {
+		return nil
+	}
+	err := e.db.Close()
+	e.db = nil
+	e.api = nil
+	return err
+}
