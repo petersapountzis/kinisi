@@ -1,0 +1,285 @@
+// !$*UTF8*$!
+{
+archiveVersion = 1;
+classes = {
+};
+objectVersion = 56;
+objects = {
+000000000000000000000001 = {
+isa = "PBXFileReference";
+lastKnownFileType = "sourcecode.swift";
+path = "Kinisi/Dashboard.swift";
+sourceTree = "<group>";
+};
+000000000000000000000002 = {
+isa = "PBXFileReference";
+lastKnownFileType = "sourcecode.swift";
+path = "Kinisi/KinisiApp.swift";
+sourceTree = "<group>";
+};
+000000000000000000000003 = {
+isa = "PBXFileReference";
+lastKnownFileType = "sourcecode.swift";
+path = "Kinisi/Models.swift";
+sourceTree = "<group>";
+};
+000000000000000000000004 = {
+isa = "PBXFileReference";
+lastKnownFileType = "sourcecode.swift";
+path = "Kinisi/SettingsView.swift";
+sourceTree = "<group>";
+};
+000000000000000000000005 = {
+isa = "PBXFileReference";
+lastKnownFileType = "sourcecode.swift";
+path = "Kinisi/Store.swift";
+sourceTree = "<group>";
+};
+000000000000000000000006 = {
+isa = "PBXFileReference";
+lastKnownFileType = "sourcecode.swift";
+path = "Kinisi/WorkoutEditor.swift";
+sourceTree = "<group>";
+};
+000000000000000000000007 = {
+isa = "PBXFileReference";
+lastKnownFileType = "text.json";
+path = "../internal/web/static/body-map.json";
+sourceTree = "<group>";
+};
+000000000000000000000008 = {
+isa = "PBXFileReference";
+lastKnownFileType = "text";
+path = "../internal/web/static/body-map-license.txt";
+sourceTree = "<group>";
+};
+000000000000000000000009 = {
+isa = "PBXFileReference";
+lastKnownFileType = "net.daringfireball.markdown";
+path = "../internal/catalog/data/ATTRIBUTION.md";
+sourceTree = "<group>";
+};
+00000000000000000000000A = {
+isa = "PBXFileReference";
+lastKnownFileType = "text";
+path = "../internal/catalog/data/LICENSE.txt";
+sourceTree = "<group>";
+};
+00000000000000000000000B = {
+isa = "PBXFileReference";
+lastKnownFileType = "folder.assetcatalog";
+path = "Kinisi/Assets.xcassets";
+sourceTree = "<group>";
+};
+00000000000000000000000C = {
+isa = "PBXFileReference";
+lastKnownFileType = "wrapper.xcframework";
+path = "Mobile.xcframework";
+sourceTree = "<group>";
+};
+00000000000000000000000D = {
+isa = "PBXFileReference";
+explicitFileType = "wrapper.application";
+path = "Kinisi.app";
+sourceTree = "BUILT_PRODUCTS";
+};
+00000000000000000000000E = {
+isa = "PBXGroup";
+children = ("00000000000000000000000D",);
+name = "Products";
+sourceTree = "<group>";
+};
+00000000000000000000000F = {
+isa = "PBXGroup";
+children = ("000000000000000000000001","000000000000000000000002","000000000000000000000003","000000000000000000000004","000000000000000000000005","000000000000000000000006","000000000000000000000007","000000000000000000000008","000000000000000000000009","00000000000000000000000A","00000000000000000000000B","00000000000000000000000C","00000000000000000000000E",);
+sourceTree = "<group>";
+};
+000000000000000000000010 = {
+isa = "PBXShellScriptBuildPhase";
+name = "Local development history";
+buildActionMask = 2147483647;
+files = ();
+inputPaths = ();
+outputPaths = ();
+alwaysOutOfDate = 1;
+runOnlyForDeploymentPostprocessing = 0;
+shellPath = "/bin/sh";
+shellScript = "set -eu\ntarget=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Trial.db\"\nif [ \"$CONFIGURATION\" = Debug ] && [ -f \"$SRCROOT/Trial.db\" ]; then\n  cp \"$SRCROOT/Trial.db\" \"$target\"\nelse\n  rm -f \"$target\"\nfi\n";
+};
+000000000000000000000011 = {
+isa = "XCBuildConfiguration";
+name = "Debug";
+buildSettings = {
+CODE_SIGN_STYLE = "Automatic";
+PRODUCT_BUNDLE_IDENTIFIER = "com.petersapountzis.kinisi";
+PRODUCT_NAME = "Kinisi";
+INFOPLIST_KEY_CFBundleDisplayName = "Kinisi";
+GENERATE_INFOPLIST_FILE = "YES";
+INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
+INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait";
+MARKETING_VERSION = "0.1";
+CURRENT_PROJECT_VERSION = "1";
+TARGETED_DEVICE_FAMILY = "1";
+ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+/* Xcode 16.2's asset compiler cannot start on macOS 27. Debug trials can run without an icon. */
+"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphone*18.2]" = "Assets.xcassets";
+OTHER_LDFLAGS = ("$(inherited)","-framework","Security","-framework","CoreFoundation","-framework","SystemConfiguration","-lresolv",);
+SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG";
+};
+};
+000000000000000000000012 = {
+isa = "XCBuildConfiguration";
+name = "Release";
+buildSettings = {
+CODE_SIGN_STYLE = "Automatic";
+PRODUCT_BUNDLE_IDENTIFIER = "com.petersapountzis.kinisi";
+PRODUCT_NAME = "Kinisi";
+INFOPLIST_KEY_CFBundleDisplayName = "Kinisi";
+GENERATE_INFOPLIST_FILE = "YES";
+INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
+INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait";
+MARKETING_VERSION = "0.1";
+CURRENT_PROJECT_VERSION = "1";
+TARGETED_DEVICE_FAMILY = "1";
+ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+OTHER_LDFLAGS = ("$(inherited)","-framework","Security","-framework","CoreFoundation","-framework","SystemConfiguration","-lresolv",);
+};
+};
+000000000000000000000013 = {
+isa = "XCConfigurationList";
+buildConfigurations = ("000000000000000000000011","000000000000000000000012",);
+defaultConfigurationIsVisible = 0;
+defaultConfigurationName = "Release";
+};
+000000000000000000000014 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000001";
+};
+000000000000000000000015 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000002";
+};
+000000000000000000000016 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000003";
+};
+000000000000000000000017 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000004";
+};
+000000000000000000000018 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000005";
+};
+000000000000000000000019 = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000006";
+};
+00000000000000000000001A = {
+isa = "PBXSourcesBuildPhase";
+buildActionMask = 2147483647;
+files = ("000000000000000000000014","000000000000000000000015","000000000000000000000016","000000000000000000000017","000000000000000000000018","000000000000000000000019",);
+runOnlyForDeploymentPostprocessing = 0;
+};
+00000000000000000000001B = {
+isa = "PBXBuildFile";
+fileRef = "00000000000000000000000C";
+};
+00000000000000000000001C = {
+isa = "PBXFrameworksBuildPhase";
+buildActionMask = 2147483647;
+files = ("00000000000000000000001B",);
+runOnlyForDeploymentPostprocessing = 0;
+};
+00000000000000000000001D = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000007";
+};
+00000000000000000000001E = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000008";
+};
+00000000000000000000001F = {
+isa = "PBXBuildFile";
+fileRef = "000000000000000000000009";
+};
+000000000000000000000020 = {
+isa = "PBXBuildFile";
+fileRef = "00000000000000000000000A";
+};
+000000000000000000000021 = {
+isa = "PBXBuildFile";
+fileRef = "00000000000000000000000B";
+};
+000000000000000000000022 = {
+isa = "PBXResourcesBuildPhase";
+buildActionMask = 2147483647;
+files = ("00000000000000000000001D","00000000000000000000001E","00000000000000000000001F","000000000000000000000020","000000000000000000000021",);
+runOnlyForDeploymentPostprocessing = 0;
+};
+000000000000000000000023 = {
+isa = "PBXNativeTarget";
+buildConfigurationList = "000000000000000000000013";
+buildPhases = ("00000000000000000000001A","00000000000000000000001C","000000000000000000000022","000000000000000000000010",);
+buildRules = ();
+dependencies = ();
+name = "Kinisi";
+productName = "Kinisi";
+productReference = "00000000000000000000000D";
+productType = "com.apple.product-type.application";
+};
+000000000000000000000024 = {
+isa = "XCBuildConfiguration";
+name = "Debug";
+buildSettings = {
+IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+SDKROOT = "iphoneos";
+SWIFT_VERSION = "5.0";
+CLANG_ENABLE_MODULES = "YES";
+ENABLE_USER_SCRIPT_SANDBOXING = "NO";
+SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+SUPPORTS_MACCATALYST = "NO";
+SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG";
+};
+};
+000000000000000000000025 = {
+isa = "XCBuildConfiguration";
+name = "Release";
+buildSettings = {
+IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+SDKROOT = "iphoneos";
+SWIFT_VERSION = "5.0";
+CLANG_ENABLE_MODULES = "YES";
+ENABLE_USER_SCRIPT_SANDBOXING = "NO";
+SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+SUPPORTS_MACCATALYST = "NO";
+};
+};
+000000000000000000000026 = {
+isa = "XCConfigurationList";
+buildConfigurations = ("000000000000000000000024","000000000000000000000025",);
+defaultConfigurationIsVisible = 0;
+defaultConfigurationName = "Release";
+};
+000000000000000000000027 = {
+isa = "PBXProject";
+attributes = {
+LastUpgradeCheck = "1620";
+};
+buildConfigurationList = "000000000000000000000026";
+compatibilityVersion = "Xcode 14.0";
+developmentRegion = "en";
+knownRegions = ("en","Base",);
+mainGroup = "00000000000000000000000F";
+productRefGroup = "00000000000000000000000E";
+projectDirPath = "";
+projectRoot = "";
+targets = ("000000000000000000000023",);
+};
+};
+rootObject = "000000000000000000000027";
+}
