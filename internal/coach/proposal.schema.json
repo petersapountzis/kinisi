@@ -1,0 +1,38 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "action", "plan_id", "date", "title", "exercises", "message", "warnings"],
+  "properties": {
+    "version": {"type": "integer", "enum": [1]},
+    "action": {"type": "string", "enum": ["update_plan", "create_plan", "clarify", "safety_stop", "error"]},
+    "plan_id": {"type": ["integer", "null"]},
+    "date": {"type": ["string", "null"]},
+    "title": {"type": ["string", "null"]},
+    "exercises": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["exercise_id", "sets"],
+        "properties": {
+          "exercise_id": {"type": "string"},
+          "sets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["reps", "seconds", "load_kg"],
+              "properties": {
+                "reps": {"type": ["integer", "null"]},
+                "seconds": {"type": ["integer", "null"]},
+                "load_kg": {"type": ["number", "null"]}
+              }
+            }
+          }
+        }
+      }
+    },
+    "message": {"type": "string"},
+    "warnings": {"type": "array", "items": {"type": "string"}}
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "version": 1, "action": "update_plan", "plan_id": 42,
+  "date": "2027-01-05", "title": "Lower body",
+  "exercises": [
+    {"exercise_id": "squat", "sets": [{"reps": 8, "seconds": null, "load_kg": 30}]},
+    {"exercise_id": "leg-curl", "sets": [{"reps": 8, "seconds": null, "load_kg": 15}]}
+  ],
+  "message": "Keep the squats and reduce leg curls to one set.",
+  "warnings": ["Review the load before starting."]
+}
