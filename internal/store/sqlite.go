@@ -217,14 +217,44 @@ func optionalBool(value sql.NullInt64) *bool {
 	return &result
 }
 
+// Swift Int on iPhone has an inclusive lower bound and an exclusive upper bound.
+func fitsDisplayInt(value float64) bool {
+	rounded := math.Round(value)
+	return rounded >= -1<<63 && rounded < 1<<63
+}
+
 // ValidateBackupReads exercises typed reads without running Open's link reconciliation.
 // SQLite integrity checks alone allow text in numeric columns.
 func ValidateBackupReads(ctx context.Context, conn *sql.DB) error {
 	s := &Store{db: conn}
 	// Include all ISO dates and timestamps, even outside the app's display range.
 	const end = "\xff"
-	if err := checkRecords(s.List(ctx, "", end)); err != nil {
+	workouts, err := s.List(ctx, "", end)
+	if err := checkRecords(workouts, err); err != nil {
 		return fmt.Errorf("unreadable workouts: %w", err)
+	}
+	// Mirror LiftSet.volumePounds and bound absolute volume so opposite signs
+	// cannot hide overflow in a displayed subset of workouts.
+	var volume float64
+	for _, workout := range workouts {
+		for _, set := range workout.Sets {
+			if set.Completed == nil || !*set.Completed || set.Weight == nil || set.Reps == nil {
+				continue
+			}
+			pounds := *set.Weight
+			if set.Unit == "kg" {
+				pounds *= 2.20462262185
+			}
+			total := pounds * float64(*set.Reps)
+			switch strings.ToLower(set.Exercise) {
+			case "dumbbell bench press", "db bench", "db bench press", "dumbbell bench":
+				total *= 2
+			}
+			volume += math.Abs(total)
+			if !fitsDisplayInt(volume) {
+				return fmt.Errorf("workout volume exceeds display range")
+			}
+		}
 	}
 	activities, err := queries.New(conn).ListGarminActivities(ctx, queries.ListGarminActivitiesParams{StartedLocal_2: end})
 	if err := checkRecords(activities, err); err != nil {
@@ -234,13 +264,19 @@ func ValidateBackupReads(ctx context.Context, conn *sql.DB) error {
 	// Bound absolute seconds so any displayed subset also fits.
 	var seconds float64
 	for _, a := range activities {
+		if !fitsDisplayInt(a.AverageHr.Float64) || !fitsDisplayInt(a.MaxHr.Float64) {
+			return fmt.Errorf("activity %d heart rate exceeds display range", a.ID)
+		}
+		if !fitsDisplayInt(a.ElevationGainM.Float64 * 3.28084) {
+			return fmt.Errorf("activity %d elevation exceeds display range", a.ID)
+		}
 		duration := a.DurationS.Float64
 		seconds += math.Abs(duration)
-		if math.Round(seconds/60) >= 1<<63 {
+		if !fitsDisplayInt(seconds / 60) {
 			return fmt.Errorf("activity durations exceed display range")
 		}
 		if distance := a.DistanceM.Float64; distance > 0 && duration > 0 && strings.Contains(strings.ToLower(a.ActivityType), "run") {
-			if math.Round(duration*1609.344/distance) >= 1<<63 {
+			if !fitsDisplayInt(duration * 1609.344 / distance) {
 				return fmt.Errorf("activity %d pace exceeds display range", a.ID)
 			}
 		}
