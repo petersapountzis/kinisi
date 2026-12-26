@@ -1,0 +1,8 @@
+{
+  "version": 1, "action": "create_plan", "plan_id": null,
+  "date": "2027-01-05", "title": "Tuesday mobility",
+  "exercises": [
+    {"exercise_id": "hip-circles", "sets": [{"reps": null, "seconds": 30, "load_kg": null}]}
+  ],
+  "message": "Try a short mobility session on Tuesday.", "warnings": []
+}
