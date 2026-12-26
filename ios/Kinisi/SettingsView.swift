@@ -182,7 +182,7 @@ struct WelcomeView: View {
                                         .autocorrectionDisabled().textInputAutocapitalization(.never)
                                         .frame(minHeight: 44)
                                 } else {
-                                    TrackerSignIn(provider: provider) { connected = true }.id(provider)
+                                    FitbitSignIn { connected = true }.id(provider)
                                 }
                             }
                             Label("Stored in this iPhone’s Keychain", systemImage: "lock.fill")
@@ -230,7 +230,7 @@ private struct ActivityConnection: View {
                 SecureField(configured ? "Replace personal key" : "Garmin personal key", text: $key)
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
             } else {
-                TrackerSignIn(provider: provider) {
+                FitbitSignIn {
                     configured = true
                     store.syncMessage = ""
                     Task { await store.refresh() }
@@ -276,22 +276,21 @@ private struct ProviderPicker: View {
 
     var body: some View {
         Picker("Service", selection: $provider) {
-            ForEach(Credentials.providers, id: \.self) { Text($0).tag($0) }
+            ForEach(Connection.providers, id: \.self) { Text($0).tag($0) }
         }
         .pickerStyle(.segmented)
         .onChange(of: provider) { _, _ in key = "" }
     }
 }
 
-private struct TrackerSignIn: View {
+private struct FitbitSignIn: View {
     @Environment(\.webAuthenticationSession) private var browser
-    let provider: String
     let connected: () -> Void
     @State private var busy = false
     @State private var message = ""
 
     var body: some View {
-        Button(provider == "Fitbit" ? "Sign in with Google for Fitbit" : "Sign in with WHOOP") {
+        Button("Sign in with Google for Fitbit") {
             busy = true
             message = ""
         }.frame(minHeight: 44).disabled(busy)
@@ -300,7 +299,7 @@ private struct TrackerSignIn: View {
             defer { busy = false }
             let start = Credentials.session.generation
             do {
-                let oauth = try OAuth(provider)
+                let oauth = try OAuth()
                 let url = try await browser.authenticate(using: oauth.authorization, callbackURLScheme: oauth.scheme)
                 let connection = try await oauth.tokens(oauth.exchange(url))
                 try Task.checkCancellation()

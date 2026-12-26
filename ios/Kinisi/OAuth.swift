@@ -7,15 +7,19 @@ struct Connection: Codable, Equatable {
     var refresh: String?
     var expires: Date?
 
+    static let providers = ["Garmin", "Fitbit"]
+
     static func decode(_ data: Data) -> Self? {
         guard let raw = String(data: data, encoding: .utf8), !raw.isEmpty else { return nil }
         let parts = raw.components(separatedBy: "\n")
         if parts.count == 1 { return Connection(provider: "Garmin", key: raw) }
         guard parts.count == 2, !parts[1].isEmpty else { return nil }
         if parts[0] == "OAuth1" {
-            return try? JSONDecoder().decode(Self.self, from: Data(parts[1].utf8))
+            guard let connection = try? JSONDecoder().decode(Self.self, from: Data(parts[1].utf8)),
+                  providers.contains(connection.provider) else { return nil }
+            return connection
         }
-        guard ["Garmin", "Fitbit", "WHOOP"].contains(parts[0]) else { return nil }
+        guard providers.contains(parts[0]) else { return nil }
         return Connection(provider: parts[0], key: parts[1])
     }
 
@@ -46,44 +50,24 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
 }
 
 struct OAuth {
-    let provider: String
     let client: String
-    let origin: String
     private let verifier = Data(SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }).urlSafe
     private var challenge: String { Data(SHA256.hash(data: Data(verifier.utf8))).urlSafe }
-    private let nonce = UUID().uuidString
-    private var google: Bool { provider == "Fitbit" }
-    private var state: String { google ? nonce : challenge }
-    var scheme: String { google ? client.split(separator: ".").reversed().joined(separator: ".") : "kinisi-whoop" }
+    private let state = UUID().uuidString
+    var scheme: String { client.split(separator: ".").reversed().joined(separator: ".") }
     private var callback: String { scheme + ":/oauth2redirect" }
-    private var redirect: String { google ? callback : origin + "/callback" }
 
-    init(_ provider: String, settings: [String: Any] = Bundle.main.infoDictionary ?? [:]) throws {
-        self.provider = provider
-        client = settings[provider == "Fitbit" ? "GoogleClientID" : "WhoopClientID"] as? String ?? ""
-        origin = settings["WhoopOrigin"] as? String ?? ""
-        guard !client.isEmpty else { throw SignInError.configuration }
-        if google {
-            guard client.hasSuffix(".apps.googleusercontent.com") else { throw SignInError.configuration }
-        } else {
-            guard provider == "WHOOP", let url = URL(string: origin), url.scheme == "https",
-                  url.host != nil, url.absoluteString == "https://" + (url.host ?? "") else {
-                throw SignInError.configuration
-            }
-        }
+    init(settings: [String: Any] = Bundle.main.infoDictionary ?? [:]) throws {
+        client = settings["GoogleClientID"] as? String ?? ""
+        guard client.hasSuffix(".apps.googleusercontent.com") else { throw SignInError.configuration }
     }
 
     var authorization: URL {
-        var url = URLComponents(string: google ? "https://accounts.google.com/o/oauth2/v2/auth" :
-                                "https://api.prod.whoop.com/oauth/oauth2/auth")!
-        var fields = ["response_type":"code", "client_id":client, "redirect_uri":redirect, "state":state,
-                      "scope":google ? "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly" : "read:workout offline"]
-        if google {
-            fields["code_challenge"] = challenge
-            fields["code_challenge_method"] = "S256"
-            fields["access_type"] = "offline"
-            fields["prompt"] = "consent"
-        }
+        var url = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        let fields = ["response_type":"code", "client_id":client, "redirect_uri":callback, "state":state,
+                      "scope":"https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
+                      "code_challenge":challenge, "code_challenge_method":"S256",
+                      "access_type":"offline", "prompt":"consent"]
         url.queryItems = fields.map(URLQueryItem.init)
         return url.url!
     }
@@ -99,7 +83,7 @@ struct OAuth {
             throw SignInError.callback
         }
         guard let value = code?.value, !value.isEmpty else { throw SignInError.callback }
-        return request(["grant_type":"authorization_code", "code":value, "code_verifier":verifier, "redirect_uri":redirect])
+        return request(["grant_type":"authorization_code", "code":value, "code_verifier":verifier, "redirect_uri":callback])
     }
 
     func renew(_ refresh: String) -> URLRequest {
@@ -107,7 +91,7 @@ struct OAuth {
     }
 
     private func request(_ fields: [String:String]) -> URLRequest {
-        var request = URLRequest(url: URL(string: google ? "https://oauth2.googleapis.com/token" : origin + "/token")!)
+        var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         var body = URLComponents()
@@ -131,7 +115,7 @@ struct OAuth {
               let key = result?.access_token, !key.isEmpty, let seconds = result?.expires_in, seconds > 0
         else { throw SignInError.unavailable }
         guard let refresh = result?.refresh_token ?? previous, !refresh.isEmpty else { throw SignInError.revoked }
-        return Connection(provider: provider, key: key, refresh: refresh, expires: Date().addingTimeInterval(Double(seconds)))
+        return Connection(provider: "Fitbit", key: key, refresh: refresh, expires: Date().addingTimeInterval(Double(seconds)))
     }
 }
 

@@ -2,11 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>GoogleClientID</key><string>$(GOOGLE_CLIENT_ID)</string>
-<key>WhoopClientID</key><string>$(WHOOP_CLIENT_ID)</string>
-<key>WhoopOrigin</key><string>$(WHOOP_ORIGIN)</string>
 <key>CFBundleURLTypes</key><array>
 <dict><key>CFBundleURLSchemes</key><array>
-<string>kinisi-whoop</string>
 <string>$(GOOGLE_REVERSED_CLIENT_ID:default=kinisi-unconfigured)</string>
 </array></dict></array>
 </dict></plist>

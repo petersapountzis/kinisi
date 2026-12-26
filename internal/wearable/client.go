@@ -16,32 +16,11 @@ import (
 	"time"
 )
 
-type feed struct {
-	endpoint, cursor string
-	namespace        int64
-}
-
-var feeds = map[string]feed{
-	"Fitbit": {"https://health.googleapis.com/v4/users/me/dataTypes/exercise/dataPoints", "pageToken", 1},
-	"WHOOP":  {"https://api.prod.whoop.com/developer/v2/activity/workout", "nextToken", 2},
-}
+const endpoint = "https://health.googleapis.com/v4/users/me/dataTypes/exercise/dataPoints"
 
 type page struct {
 	NextPageToken string
-	Next          string `json:"next_token"`
-	Records       []struct {
-		ID         string
-		Sport      string `json:"sport_name"`
-		Start, End time.Time
-		Offset     string `json:"timezone_offset"`
-		Score      struct {
-			Distance *float64 `json:"distance_meter"`
-			Gain     *float64 `json:"altitude_gain_meter"`
-			Average  *float64 `json:"average_heart_rate"`
-			Max      *float64 `json:"max_heart_rate"`
-		}
-	}
-	DataPoints []struct {
+	DataPoints    []struct {
 		Name     string
 		Exercise struct {
 			ExerciseType, DisplayName, ActiveDuration string
@@ -58,20 +37,19 @@ type page struct {
 }
 
 func Fetch(ctx context.Context, provider, token string) ([]garmin.Activity, error) {
-	f, ok := feeds[provider]
-	if !ok || strings.TrimSpace(token) == "" || strings.ContainsAny(token, "\r\n") {
+	if provider != "Fitbit" || strings.TrimSpace(token) == "" || strings.ContainsAny(token, "\r\n") {
 		return nil, errors.New("invalid activity provider or token")
 	}
 	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return f.fetch(ctx, client, provider, token)
+	return fetch(ctx, client, endpoint, token)
 }
 
-func (f feed) fetch(ctx context.Context, c *http.Client, provider, token string) ([]garmin.Activity, error) {
+func fetch(ctx context.Context, c *http.Client, endpoint, token string) ([]garmin.Activity, error) {
 	var all []garmin.Activity
 	seen := map[string]bool{}
 	params := url.Values{}
 	for i := 0; i < 500; i++ {
-		req, err := http.NewRequestWithContext(ctx, "GET", f.endpoint+"?"+params.Encode(), nil)
+		req, err := http.NewRequestWithContext(ctx, "GET", endpoint+"?"+params.Encode(), nil)
 		if err != nil {
 			return nil, errors.New("invalid activity request")
 		}
@@ -92,7 +70,7 @@ func (f feed) fetch(ctx context.Context, c *http.Client, provider, token string)
 		if err != nil || json.Unmarshal(body, &p) != nil {
 			return nil, errors.New("invalid activity response")
 		}
-		items, next, err := f.convert(provider, p)
+		items, next, err := convert(p)
 		if err != nil {
 			return nil, err
 		}
@@ -104,7 +82,7 @@ func (f feed) fetch(ctx context.Context, c *http.Client, provider, token string)
 			return nil, errors.New("repeated activity page")
 		}
 		seen[next] = true
-		params.Set(f.cursor, next)
+		params.Set("pageToken", next)
 	}
 	return nil, errors.New("activity history exceeds page limit")
 }
@@ -117,7 +95,7 @@ func meters(v *float64) *float64 {
 	return &m
 }
 
-func (f feed) convert(provider string, p page) ([]garmin.Activity, string, error) {
+func convert(p page) ([]garmin.Activity, string, error) {
 	var out []garmin.Activity
 	invalid := errors.New("invalid workout data")
 	add := func(id, name, sport string, start, end time.Time, offset time.Duration, a garmin.Activity) error {
@@ -126,7 +104,7 @@ func (f feed) convert(provider string, p page) ([]garmin.Activity, string, error
 		}
 		// Keep IDs exact in JavaScript and separate from ordinary Garmin IDs.
 		digest := sha256.Sum256([]byte(id))
-		a.ID = f.namespace<<51 | int64(binary.BigEndian.Uint64(digest[:8])&((1<<51)-1))
+		a.ID = 1<<51 | int64(binary.BigEndian.Uint64(digest[:8])&((1<<51)-1))
 		kind := strings.ReplaceAll(strings.ToLower(sport), " ", "_")
 		switch kind {
 		case "weightlifting", "weight_lifting", "weight_training", "strength_trainer", "functional_strength_training":
@@ -137,7 +115,7 @@ func (f feed) convert(provider string, p page) ([]garmin.Activity, string, error
 		if name == "" {
 			name = strings.ReplaceAll(strings.ToLower(sport), "_", " ")
 		}
-		a.Name = provider + " · " + name
+		a.Name = "Fitbit · " + name
 		a.Type.Key = kind
 		a.StartGMT = start.UTC().Format(time.DateTime)
 		a.StartLocal = start.UTC().Add(offset).Format(time.DateTime)
@@ -147,23 +125,6 @@ func (f feed) convert(provider string, p page) ([]garmin.Activity, string, error
 		}
 		out = append(out, a)
 		return nil
-	}
-	if provider == "WHOOP" {
-		if p.Records == nil {
-			return nil, "", invalid
-		}
-		for _, r := range p.Records {
-			zone, err := time.Parse("Z07:00", r.Offset)
-			if err != nil {
-				return nil, "", invalid
-			}
-			_, seconds := zone.Zone()
-			s := r.Score
-			if err := add(r.ID, r.Sport, r.Sport, r.Start, r.End, time.Duration(seconds)*time.Second, garmin.Activity{Distance: s.Distance, ElevationGain: s.Gain, AverageHR: s.Average, MaxHR: s.Max}); err != nil {
-				return nil, "", err
-			}
-		}
-		return out, p.Next, nil
 	}
 	for _, r := range p.DataPoints {
 		e := r.Exercise

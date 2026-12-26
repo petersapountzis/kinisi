@@ -58,7 +58,6 @@ private actor Database {
 
 enum Credentials {
     @MainActor static let session = TokenSession()
-    static let providers = ["Garmin", "Fitbit", "WHOOP"]
     // Reuse the original Keychain slot so each profile can hold only one connection.
     static var query: [String:Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Bundle.main.bundleIdentifier ?? "Kinisi", kSecAttrAccount as String:"Garmin"]
@@ -76,7 +75,7 @@ enum Credentials {
     }
     @MainActor
     static func save(_ key: String, provider: String) throws {
-        guard providers.contains(provider), key.rangeOfCharacter(from: .newlines) == nil else {
+        guard Connection.providers.contains(provider), key.rangeOfCharacter(from: .newlines) == nil else {
             throw NSError(domain:NSOSStatusErrorDomain, code:Int(errSecParam))
         }
         try write(key.isEmpty ? nil : Data((provider + "\n" + key).utf8))
@@ -222,7 +221,7 @@ enum Credentials {
         defer { syncing = false }
         do {
             let valid = try await session.valid(connection, save: { try Credentials.write($0.encoded()) }) { token in
-                let oauth = try OAuth(connection.provider)
+                let oauth = try OAuth()
                 return try await oauth.tokens(oauth.renew(token), previous: token)
             }
             guard session.generation == generation else { return }
