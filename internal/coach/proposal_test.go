@@ -152,7 +152,7 @@ func TestInvalidWire(t *testing.T) {
 		{`"exercise_id"`, `"extra":1,"exercise_id"`}, {`"sets"`, `"SETS"`},
 		{`"seconds": null, `, ""}, {`"seconds": null`, `"seconds": 10`}, {`"load_kg"`, `"x":1,"load_kg"`},
 		{"8", "null"}, {"8", "0"}, {"8", "1001"}, {"8", "1.5"}, {"30", "-1"}, {"30", "0"}, {"30", "1001"},
-		{`"warnings":`, `"warnings":null,"other":`}, {`"Review the load before starting."`, "null"},
+		{`"Review the load before starting."`, "null"},
 		{"Keep", strings.Repeat("a", 501)}, {"Review", strings.Repeat("a", 201)},
 	} {
 		bad := strings.Replace(raw, pair[0], pair[1], 1)
@@ -219,4 +219,24 @@ func TestStrictSchema(t *testing.T) {
 		}
 	}
 	check(json.RawMessage(ProposalSchema))
+}
+
+func TestMissingFields(t *testing.T) {
+	var root map[string]any
+	if err := json.Unmarshal(fixture(t, "create"), &root); err != nil {
+		t.Fatal(err)
+	}
+	exercise := root["exercises"].([]any)[0].(map[string]any)
+	set := exercise["sets"].([]any)[0].(map[string]any)
+	for _, obj := range []map[string]any{root, exercise, set} {
+		for key, value := range obj {
+			delete(obj, key)
+			data, err := json.Marshal(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reject(t, data, exampleContext())
+			obj[key] = value
+		}
+	}
 }
