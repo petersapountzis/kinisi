@@ -60,4 +60,10 @@ node scripts/dev.mjs
 
 Set `OPENAI_API_KEY` and `KINISI_OPENAI_MODEL` in the Go server process before calling `coachopenai.NewClient()`. Both are required. Choose a Responses model that supports [strict structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses). Keep credentials out of source control, frontend assets and iPhone builds.
 
-`Generate` sends the supplied instructions, input and JSON Schema to OpenAI with `store: false`. Requests have a 60-second timeout, a 4,096-token output limit and a 2 MiB response limit. The caller must validate the returned JSON object and obtain user approval before applying a proposal. This client has no route or workout storage integration.
+`Generate` sends the supplied instructions, input and JSON Schema to OpenAI with `store: false`. Requests have a 60-second timeout, a 4,096-token output limit and a 2 MiB response limit. The caller must validate the returned JSON object and obtain user approval before applying a proposal. The server exposes `POST /api/coach/proposals` for previews only.
+
+Export a separate random `KINISI_COACH_TOKEN` in the server process. Keep the server bound to localhost and proxy only the exact proposal path over HTTPS. The other local web routes have no authentication. In the iPhone + menu, choose **Plan with OpenAI**, enter the HTTPS origin and Kinisi token, then describe the session. **Send and preview** opts in for that request. **Confirm** saves locally.
+
+- Try “Reduce hamstring focus on tomorrow’s lower day.” Quote the exact session title to distinguish multiple matches. The planner can remove trailing sets of a primary hamstring exercise while keeping at least one. Use catalog exercises with complete targets, grouped together per exercise.
+- For a new session, try “Plan gentle mobility for Tuesday.” The planner can request clarification or stop for safety. It offers no diagnosis or treatment.
+- Use today, tomorrow, a weekday (next occurrence), or YYYY-MM-DD in phone-local time. Check the displayed date before saving. Changes to the day invalidate the preview.

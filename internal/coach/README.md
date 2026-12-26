@@ -24,9 +24,12 @@ those claims or infer an exercise goal from prose.
 | create_plan | Require null plan_id. Use date and title with planned status, empty notes and strength kind for exercise sessions including mobility. POST /api/plans assigns the ID. |
 | clarify, safety_stop, error | Require null plan_id, date and title and empty exercises. No preview or write. |
 
-**Planned-set persistence is pending.** The existing plan API stores only
-session metadata. Keep ordered exercises and sets in the proposal for review.
-Do not write a partial plan, encode sets in notes or apply a response automatically.
+The planning integration applies additional restrictions in `Request.Review`.
+It retains the original title, notes, units and surviving sets on reduction,
+and uses a fixed title and unloaded targets for mobility. The phone resolves
+the date and selects a candidate before sending. Only an explicit confirmation
+can consume a single-use ticket, recheck the day and save through the local
+plan API. The server has no access to the phone database.
 
 V1 accepts up to 64 KiB, 1–20 exercises with IDs up to 200 bytes and 1–10
 sets each. Specify either 1–1000 reps or 1–3600 seconds. Load is null when

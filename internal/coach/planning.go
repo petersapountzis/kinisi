@@ -49,8 +49,14 @@ func LocalDate(today, prompt string) string {
 	return ""
 }
 
-func (r Request) Reduction() bool { return strings.Contains(strings.ToLower(r.Prompt), "hamstring") }
+var reduction = regexp.MustCompile(`(?i)\b(reduce|less|fewer|decrease|cut|ease|lighten)\b`)
 
+func (r Request) Reduction() bool {
+	return strings.Contains(strings.ToLower(r.Prompt), "hamstring") && reduction.MatchString(r.Prompt)
+}
+
+var symptoms = regexp.MustCompile(`(?i)\b(tight\w*|rehab\w*|pain\w*|injur\w*|sore\w*)\b`)
+var comfortable = regexp.MustCompile(`(?i)\b(mild|comfortable|pain.free)\b`)
 var concern = regexp.MustCompile(`(?i)\b(numb\w*|weak\w*|tingling|bladder|bowel|incontinence|fever|trauma|fall|severe|sharp|radiat\w*|shooting|worsening)\b`)
 
 func (r Request) Screen() *Proposal {
@@ -61,8 +67,8 @@ func (r Request) Screen() *Proposal {
 	case r.Date == "":
 		p = Notice(Clarify, "Specify one day, for example tomorrow or YYYY-MM-DD.")
 	case r.Reduction() && r.Original == nil:
-		p = Notice(Clarify, "Specify one planned lower session by its exact title on "+r.Date+" with catalog hamstring sets.")
-	case !r.Reduction() && !strings.Contains(strings.ToLower(r.Prompt), "mobility"):
+		p = Notice(Clarify, "Specify one planned lower session by quoting its exact title on "+r.Date+" with at least two sets of a catalog hamstring exercise.")
+	case !r.Reduction() && (!strings.Contains(strings.ToLower(r.Prompt), "mobility") || symptoms.MatchString(r.Prompt) && !comfortable.MatchString(r.Prompt)):
 		p = Notice(Clarify, "For "+r.Date+", is this mild tightness only? If comfortable, request gentle mobility and describe any other symptoms. This planner cannot provide treatment.")
 	default:
 		return nil
@@ -72,7 +78,7 @@ func (r Request) Screen() *Proposal {
 
 func hamstring(e catalog.Exercise) bool {
 	for _, m := range e.Muscles {
-		if m.Role == "primary" && (m.ID == "hamstring_complex" || m.Group == "hamstring_complex") {
+		if m.Role == "primary" && m.Group == "hamstrings" {
 			return true
 		}
 	}
@@ -97,6 +103,7 @@ func prescription(s training.Set) Set {
 
 // Select locally so notes, other sessions and the full catalog never travel.
 func (r *Request) Select(plans []training.Plan) *training.Plan {
+	r.Original = nil
 	if !r.Reduction() {
 		return nil
 	}
@@ -120,11 +127,13 @@ func (r *Request) Select(plans []training.Plan) *training.Plan {
 			continue
 		}
 		matches = append(matches, p)
-		if strings.Contains(strings.ToLower(r.Prompt), strings.ToLower(p.Title)) {
+		title := strings.ToLower(p.Title)
+		prompt := strings.ToLower(r.Prompt)
+		if strings.Contains(prompt, `"`+title+`"`) || strings.Contains(prompt, "“"+title+"”") {
 			named = append(named, p)
 		}
 	}
-	if len(named) > 0 {
+	if len(named) > 0 || strings.ContainsAny(r.Prompt, "\"“”") {
 		matches = named
 	}
 	if len(matches) != 1 {
@@ -147,8 +156,14 @@ func (r *Request) Select(plans []training.Plan) *training.Plan {
 		e := &original.Exercises[n-1]
 		e.Sets = append(e.Sets, prescription(s))
 	}
-	r.Original = &original
-	return &p
+	for _, exercise := range original.Exercises {
+		entry, _ := library.Lookup(exercise.ExerciseID)
+		if hamstring(entry) && len(exercise.Sets) > 1 {
+			r.Original = &original
+			return &p
+		}
+	}
+	return nil
 }
 
 var invalid = errors.New("invalid workout proposal")
@@ -237,11 +252,14 @@ func (r Request) Review(raw []byte, original *training.Plan) (Proposal, *trainin
 				reduced = true
 			}
 			if original != nil {
+				if original.ID != plan.ID || offset+len(old.Sets) > len(original.Sets) {
+					return Proposal{}, nil, invalid
+				}
 				plan.Sets = append(plan.Sets, original.Sets[offset:offset+n]...)
 			}
 			offset += len(old.Sets)
 		}
-		if !reduced {
+		if !reduced || original != nil && offset != len(original.Sets) {
 			return Proposal{}, nil, invalid
 		}
 		plan.Title = *r.Original.Title
