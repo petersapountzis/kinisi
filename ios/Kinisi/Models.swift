@@ -27,7 +27,7 @@ extension Color {
 enum DashboardMode: Hashable { case week, month, forecast }
 enum Sheet: Identifiable {
     case copy(Plan), log(Workout)
-    case workout(Workout), suggestion(Suggestion), activity(Activity), plan(Plan), settings
+    case workout(Workout), suggestion(Suggestion), activity(Activity), plan(Plan), routines, settings
     var id: String {
         switch self {
         case .copy: "strength-copy"
@@ -36,6 +36,7 @@ enum Sheet: Identifiable {
         case .suggestion(let s): "suggestion-\(s.date)"
         case .activity(let a): "activity-\(a.id)"
         case .plan(let p): "plan-\(p.id)"
+        case .routines: "routines"
         case .settings: "settings"
         }
     }
@@ -106,6 +107,33 @@ extension Plan {
 
     func workoutToStart(on day: String) -> Workout {
         Workout(date: day, title: title, sets: sets, notes: notes, sourcePlanId: id == 0 ? nil : id)
+    }
+}
+
+struct Routine: Codable, Identifiable {
+    var id: Int64 = 0
+    var title, notes: String
+    var sets: [LiftSet]
+
+    init(_ workout: Workout) {
+        title = workout.title
+        notes = workout.notes ?? ""
+        sets = workout.sets.map(\.target)
+    }
+
+    func duplicate() -> Routine {
+        var copy = self
+        copy.id = 0
+        copy.title += " copy"
+        return copy
+    }
+
+    func plan(on date: String) -> Plan {
+        Plan(date: date, title: title, notes: notes, sets: sets)
+    }
+
+    func workoutToday() -> Workout {
+        Workout(date: Day.key(), title: title, sets: sets, notes: notes)
     }
 }
 

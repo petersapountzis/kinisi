@@ -1,0 +1,6 @@
+CREATE TABLE routines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    notes TEXT NOT NULL,
+    targets TEXT NOT NULL
+);

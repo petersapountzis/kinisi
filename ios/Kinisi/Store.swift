@@ -118,6 +118,7 @@ enum Credentials {
     var activities: [Activity] { imports.counted }
     @Published private(set) var exercises: [Exercise] = []
     @Published private(set) var suggestions: [Suggestion] = []
+    @Published private(set) var routines: [Routine] = []
     @Published private(set) var plans: [Plan] = []
     @Published var error: String?
     let activitySync = ActivitySync()
@@ -208,10 +209,12 @@ enum Credentials {
             if exercises.isEmpty { exercises = try await db.read("exercises", as: Catalog.self).exercises }
             let w = try await db.read("workouts"+range, as:[Workout].self)
             let a = try await db.read("activities"+range, as:[Activity].self)
+            let library = try await db.read("routines", as: [Routine].self)
             let p = try await db.read("plans"+range, as:[Plan].self)
             let s = try await db.read("forecast?from="+Day.key(), as:[Suggestion].self)
             guard generation == ticket else { return }
             workouts = w; imports = ImportReview(a); plans = p; suggestions = s
+            routines = library
             ready = true
             error = nil
             if !checkedForResume {
