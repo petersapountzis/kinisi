@@ -57,34 +57,39 @@ private actor Database {
 }
 
 enum Credentials {
+    @MainActor static let session = TokenSession()
     static let providers = ["Garmin", "Fitbit", "WHOOP"]
     // Reuse the original Keychain slot so each profile can hold only one connection.
     static var query: [String:Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Bundle.main.bundleIdentifier ?? "Kinisi", kSecAttrAccount as String:"Garmin"]
     }
-    static func load() -> (provider: String, key: String)? {
+    static func load() -> Connection? {
         var q = query
         q[kSecReturnData as String] = true
         var value: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess, let data = value as? Data else { return nil }
-        guard let raw = String(data:data,encoding:.utf8), !raw.isEmpty else { return nil }
-        // Legacy Garmin keys were stored without a provider.
-        let parts = raw.components(separatedBy: "\n")
-        if parts.count == 1 { return ("Garmin", raw) }
-        guard parts.count == 2, providers.contains(parts[0]), !parts[1].isEmpty else { return nil }
-        return (parts[0], parts[1])
+        return Connection.decode(data)
     }
+    @MainActor static func replace(_ connection: Connection) throws {
+        try write(connection.encoded())
+        session.invalidate()
+    }
+    @MainActor
     static func save(_ key: String, provider: String) throws {
         guard providers.contains(provider), key.rangeOfCharacter(from: .newlines) == nil else {
             throw NSError(domain:NSOSStatusErrorDomain, code:Int(errSecParam))
         }
+        try write(key.isEmpty ? nil : Data((provider + "\n" + key).utf8))
+        session.invalidate()
+    }
+    static func write(_ data: Data?) throws {
         let q = query as CFDictionary
         var status: OSStatus
-        if key.isEmpty {
+        if data == nil {
             status = SecItemDelete(q)
             if status == errSecItemNotFound { return }
         } else {
-            let attrs = [kSecValueData as String: Data((provider + "\n" + key).utf8), kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly] as [String:Any]
+            let attrs = [kSecValueData as String: data!, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly] as [String:Any]
             status = SecItemUpdate(q, attrs as CFDictionary)
             if status == errSecItemNotFound {
                 status = SecItemAdd(query.merging(attrs) { _,v in v } as CFDictionary, nil)
@@ -212,13 +217,24 @@ enum Credentials {
               let connection = Credentials.load() else { return }
         syncing = true
         lastAttempt = Date()
+        let session = Credentials.session
+        let generation = session.generation
         defer { syncing = false }
         do {
-            try await db.sync(provider: connection.provider, key: connection.key)
+            let valid = try await session.valid(connection, save: { try Credentials.write($0.encoded()) }) { token in
+                let oauth = try OAuth(connection.provider)
+                return try await oauth.tokens(oauth.renew(token), previous: token)
+            }
+            guard session.generation == generation else { return }
+            try await db.sync(provider: valid.provider, key: valid.key)
+            guard session.generation == generation else { return }
             syncMessage = "Synced " + Date().formatted(date:.abbreviated,time:.shortened)
             await reload()
         } catch {
-            syncMessage = connection.provider + " sync failed. " + error.localizedDescription
+            guard session.generation == generation else { return }
+            let message = error.localizedDescription
+            let denied = message.contains("replace the access token")
+            syncMessage = connection.provider + " sync failed. " + (denied ? SignInError.revoked.rawValue : message)
         }
     }
 
