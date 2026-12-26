@@ -1,0 +1,8 @@
+[
+  {"exercise_id": "squat", "sets": [{"reps": 8, "seconds": null, "load_kg": 30}]},
+  {"exercise_id": "leg-curl", "sets": [
+    {"reps": 8, "seconds": null, "load_kg": 20},
+    {"reps": 8, "seconds": null, "load_kg": 20},
+    {"reps": 8, "seconds": null, "load_kg": 20}
+  ]}
+]
