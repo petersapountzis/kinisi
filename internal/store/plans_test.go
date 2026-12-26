@@ -103,3 +103,47 @@ func TestPlanTargets(t *testing.T) {
 		t.Fatal("invalid target accepted")
 	}
 }
+
+func TestIndependentStrengthCopyReload(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "copy.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reps, seconds, kg := 8, 45, 22.5
+	source := training.Plan{Title: "Upper", Kind: "strength", Status: "planned", Date: "2026-12-01",
+		Sets: []training.Set{{Exercise: "Press", Reps: &reps, Weight: &kg, Unit: "kg"}, {Exercise: "Hold", DurationSeconds: &seconds, Unit: "lb"}}}
+	if err := db.SavePlan(ctx, &source); err != nil {
+		t.Fatal(err)
+	}
+	copyPlan := source
+	copyPlan.ID, copyPlan.Date = 0, "2026-12-03"
+	if err := db.SavePlan(ctx, &copyPlan); err != nil {
+		t.Fatal(err)
+	}
+	w := training.Workout{Date: copyPlan.Date, Title: copyPlan.Title, Sets: copyPlan.Sets}
+	if err := db.Save(ctx, &w); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, want := range []training.Plan{source, copyPlan} {
+		got, err := db.Plans(ctx, want.Date, want.Date)
+		if err != nil || len(got) != 1 || got[0].ID != want.ID || len(got[0].Sets) != 2 {
+			t.Fatalf("plan after reload: %+v %v", got, err)
+		}
+	}
+	got, err := db.List(ctx, w.Date, w.Date)
+	if err != nil || len(got) != 1 || len(got[0].Sets) != 2 || got[0].GarminActivityID != nil {
+		t.Fatalf("workout after reload: %+v %v", got, err)
+	}
+	a, b := got[0].Sets[0], got[0].Sets[1]
+	if *a.Reps != 8 || *a.Weight != 22.5 || a.Unit != "kg" || *b.DurationSeconds != 45 || *a.Completed || *b.Completed {
+		t.Fatalf("targets after reload: %+v", got[0].Sets)
+	}
+}
