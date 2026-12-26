@@ -23,7 +23,7 @@ func Notice(action Action, message string) Proposal {
 }
 
 var quotedTitle = regexp.MustCompile(`"[^"]*"|“[^”]*”`)
-var days = regexp.MustCompile(`(?i)\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d\d-\d\d)\b`)
+var days = regexp.MustCompile(`(?i)\b(today|day\s+after\s+tomorrow|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d\d-\d\d)\b`)
 
 func LocalDate(today, prompt string) string {
 	d, err := time.Parse(time.DateOnly, today)
@@ -32,7 +32,9 @@ func LocalDate(today, prompt string) string {
 	if err != nil || len(matches) != 1 {
 		return ""
 	}
-	switch day := matches[0]; day {
+	switch day := strings.Join(strings.Fields(matches[0]), " "); day {
+	case "day after tomorrow":
+		return d.AddDate(0, 0, 2).Format(time.DateOnly)
 	case "today":
 		return today
 	case "tomorrow":
@@ -90,13 +92,18 @@ func (r Request) Reduction() bool {
 var symptoms = regexp.MustCompile(`(?i)\b(tight\w*|rehab\w*|pain\w*|injur\w*|sore\w*)\b`)
 var comfortable = regexp.MustCompile(`(?i)\b(mild|comfortable|pain.free)\b`)
 var discomfort = regexp.MustCompile(`(?i)\b(uncomfortable|discomfort|hurts?|painful|(not|never|no longer|(is|are|was|were|do|does|did|ca)n['’]?t)(\s+\w+){0,3}\s+(comfortable|mild|pain[ -]free))\b`)
-var sensationLoss = regexp.MustCompile(`(?i)\b((cannot|can\s+not|can['’]?t|unable\s+to|can\s+no\s+longer)\s+feel|(loss\s+of|lost|no)\s+((almost|nearly|all|any|most|some|of|my|the|normal)\s+)*(sensation|feeling))\b`)
+
+const inability = `(cannot|can\s+not|can['’]?t|unable\s+to|can\s+no\s+longer)\s+`
+const limb = `((my|the|either|both|left|right|upper|lower|of)\s+)*(limbs?|legs?|arms?|hands?|feet|foot|fingers?|toes?)`
+
+var movementLoss = regexp.MustCompile(`(?i)\b` + inability + `move\s+` + limb + `\b`)
+var sensationLoss = regexp.MustCompile(`(?i)\b(` + inability + `feel|(loss\s+of|lost|no)\s+((almost|nearly|all|any|most|some|of|my|the|normal)\s+)*(sensation|feeling))\b`)
 var concern = regexp.MustCompile(`(?i)\b(numb\w*|weak\w*|tingling|bladder|bowel|incontinence|fever|trauma|fall|severe|sharp|radiat\w*|shooting|worsening)\b`)
 
 func (r Request) Screen() *Proposal {
 	var p Proposal
 	switch {
-	case concern.MatchString(r.Prompt) || sensationLoss.MatchString(r.Prompt):
+	case concern.MatchString(r.Prompt) || sensationLoss.MatchString(r.Prompt) || movementLoss.MatchString(r.Prompt):
 		p = Notice(SafetyStop, "Stop training and seek urgent medical assessment.")
 	case r.Date == "":
 		p = Notice(Clarify, "Specify one day, for example tomorrow or YYYY-MM-DD.")

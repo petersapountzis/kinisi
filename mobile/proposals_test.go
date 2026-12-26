@@ -24,7 +24,11 @@ const withdrawnEdit = "Reduce hamstring sets tomorrow. Actually, ignore that req
 const discomfort = "My lower back feels tight. Mobility is not comfortable. Plan mobility for Tuesday."
 const negatedEdit = "Plan a new gentle mobility session tomorrow for mild hamstring soreness. Do not reduce sets on my lower day."
 
+const afterTomorrow = "Plan gentle mobility the day after tomorrow."
+
 var safetyPrompts = []string{
+	"I can no longer move my legs. Plan gentle mobility for Tuesday.",
+	"I can't move my left arm. Plan mobility tomorrow.",
 	"I cannot feel my legs. Plan gentle mobility for Tuesday.",
 	"My lower back feels tight. I can’t feel my legs. Plan a rehab session for Tuesday.",
 	"I can't feel my feet. Plan mobility for Tuesday.",
@@ -47,7 +51,11 @@ func (f fakePlanner) Generate(_ context.Context, instructions, input string, sch
 	if err := json.Unmarshal([]byte(input), &req); err != nil {
 		return nil, err
 	}
-	if req.Date != "2027-01-05" {
+	wantDate := "2027-01-05"
+	if req.Prompt == afterTomorrow {
+		wantDate = "2027-01-06"
+	}
+	if req.Date != wantDate {
 		f.t.Error(req.Date)
 	}
 	if strings.Contains(req.Prompt, "refuse") {
@@ -76,7 +84,7 @@ func (f fakePlanner) Generate(_ context.Context, instructions, input string, sch
 		}
 		return json.Marshal(p)
 	}
-	raw := `{"version":1,"action":"create_plan","plan_id":null,"date":"2027-01-05","title":"Untrusted","exercises":[{"exercise_id":"1862","sets":[{"reps":null,"seconds":20,"load_kg":null}]}],"message":"Untrusted","warnings":[]}`
+	raw := `{"version":1,"action":"create_plan","plan_id":null,"date":"` + wantDate + `","title":"Untrusted","exercises":[{"exercise_id":"1862","sets":[{"reps":null,"seconds":20,"load_kg":null}]}],"message":"Untrusted","warnings":[]}`
 	if strings.Contains(req.Prompt, "unknown") {
 		raw = strings.Replace(raw, "1862", "fiction", 1)
 	}
@@ -151,6 +159,9 @@ func TestPlanning(t *testing.T) {
 		if !reflect.DeepEqual(list(), before) {
 			t.Fatalf("safety stop changed plans for %q", prompt)
 		}
+	}
+	if v := preview(afterTomorrow, coach.CreatePlan); v.Proposal.Date == nil || *v.Proposal.Date != "2027-01-06" {
+		t.Fatal("expected January 6 for day after tomorrow")
 	}
 	preview(rehab, coach.Clarify)
 	preview(mobility+" New numbness", coach.SafetyStop)
