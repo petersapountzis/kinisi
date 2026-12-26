@@ -6,6 +6,7 @@ import SwiftUI
 // Keep synchronous Go calls and JSON decoding away from SwiftUI's main actor.
 private actor Database {
     private var engine: MobileEngine?
+    var isOpen: Bool { engine != nil }
     private func open() throws -> MobileEngine {
         if let engine { return engine }
         let fm = FileManager.default
@@ -128,7 +129,7 @@ enum Credentials {
     @Published var syncMessage = ""
     @Published var syncing = false
     @Published private(set) var restoring = false
-    var canRestore: Bool { ready && !syncing && !startingWorkout && activeWorkout == nil }
+    var canRestore: Bool { loadState.allowsRestore && !syncing && !startingWorkout && activeWorkout == nil }
 
     func stageRestore(_ url: URL) async throws -> String {
         guard canRestore, !restoring else { throw CocoaError(.fileLocking) }
@@ -145,7 +146,7 @@ enum Credentials {
         restoring = false
     }
 
-    func restore() async throws -> URL {
+    func restore() async throws -> RestoreResult {
         guard restoring, canRestore else {
             await cancelRestore()
             throw CocoaError(.fileLocking)
@@ -161,12 +162,13 @@ enum Credentials {
         activities = []
         plans = []
         suggestions = []
-        ready = false
+        loadState = .opening
         await reload()
-        return recovery
+        return loadState.restoreResult(recovery: recovery)
     }
 
-    @Published var ready = false
+    @Published private var loadState = TrainingLoadState.opening
+    var ready: Bool { loadState == .ready }
     @Published private(set) var startingWorkout = false
     @Published private(set) var sessions = WorkoutSessions(defaults: .standard) { RestTimer.shared.finish() }
     private var accepted: [Int64: Suggestion] = [:]
@@ -256,7 +258,7 @@ enum Credentials {
             let s = try await db.read("forecast?from="+Day.key(), as:[Suggestion].self)
             guard generation == ticket else { return }
             workouts = w; activities = a; plans = p; suggestions = s
-            ready = true
+            loadState = .ready
             error = nil
             if !checkedForResume {
                 checkedForResume = true
@@ -264,7 +266,12 @@ enum Credentials {
                     present(.workout(activeWorkout))
                 }
             }
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            let open = await db.isOpen
+            guard generation == ticket else { return }
+            loadState.recordFailure(engineOpen: open)
+            self.error = error.localizedDescription
+        }
     }
 
     func refresh(force: Bool = true) async {

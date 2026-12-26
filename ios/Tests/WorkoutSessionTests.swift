@@ -55,6 +55,15 @@ struct WorkoutSessionTests {
         precondition(!defaults.bool(forKey: "editorOpen") && defaults.integer(forKey: "restSeconds") == 90)
         let reopened = WorkoutSessions(defaults: defaults) {}
         precondition(reopened.activeID == 0 && !reopened.isFinished(lift))
+        let recovery = URL(fileURLWithPath: "/tmp/before.db")
+        var failed = TrainingLoadState.opening
+        failed.recordFailure(engineOpen: false)
+        precondition(!failed.allowsRestore)
+        failed.recordFailure(engineOpen: true)
+        let result = failed.restoreResult(recovery: recovery)
+        precondition(result == .reloadFailed(recovery) && result.recovery == recovery)
+        precondition(failed.allowsRestore)
+        precondition(TrainingLoadState.ready.restoreResult(recovery: recovery) == .loaded(recovery))
         print("Workout session checks passed")
     }
 }

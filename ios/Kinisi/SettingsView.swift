@@ -96,10 +96,15 @@ struct SettingsView: View {
                 Button("Replace data", role: .destructive) {
                     Task {
                         do {
-                            let recovery = try await store.restore()
-                            latestRecovery = recovery.lastPathComponent
+                            let result = try await store.restore()
+                            latestRecovery = result.recovery.lastPathComponent
                             backup = nil
-                            restored = true
+                            switch result {
+                            case .loaded:
+                                restored = true
+                            case .reloadFailed:
+                                self.error = "Data was replaced but couldn’t be loaded. Share the pre-restore backup to Files, then restore it here."
+                            }
                         } catch { self.error = error.localizedDescription }
                     }
                 }

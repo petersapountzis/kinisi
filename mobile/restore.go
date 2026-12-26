@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/petersapountzis/kinisi/internal/store"
 	"github.com/petersapountzis/kinisi/internal/store/db"
 )
 
@@ -126,6 +127,9 @@ func validateBackup(uri string) (string, error) {
 		return "", errors.New("unrecognized Kinisi schema")
 	}
 	if err = checkIntegrity(candidate); err != nil {
+		return "", err
+	}
+	if err = store.ValidateBackupReads(ctx, candidate); err != nil {
 		return "", err
 	}
 	var workouts, activities, plans int

@@ -212,3 +212,27 @@ func optionalBool(value sql.NullInt64) *bool {
 	result := value.Int64 != 0
 	return &result
 }
+
+// ValidateBackupReads exercises typed reads without running Open's link reconciliation.
+// SQLite integrity checks alone allow text in numeric columns.
+func ValidateBackupReads(ctx context.Context, conn *sql.DB) error {
+	s := &Store{db: conn}
+	// Include all ISO dates and timestamps, even outside the app's display range.
+	const end = "\xff"
+	if _, err := s.List(ctx, "", end); err != nil {
+		return fmt.Errorf("unreadable workouts: %w", err)
+	}
+	if _, err := queries.New(conn).ListGarminActivities(ctx, queries.ListGarminActivitiesParams{StartedLocal_2: end}); err != nil {
+		return fmt.Errorf("unreadable activities: %w", err)
+	}
+	if _, err := s.Plans(ctx, "", end); err != nil {
+		return fmt.Errorf("unreadable plans: %w", err)
+	}
+	if _, err := s.Food(ctx, "", end); err != nil {
+		return fmt.Errorf("unreadable food entries: %w", err)
+	}
+	if _, err := s.GarminSyncState(ctx); err != nil {
+		return fmt.Errorf("unreadable sync state: %w", err)
+	}
+	return nil
+}

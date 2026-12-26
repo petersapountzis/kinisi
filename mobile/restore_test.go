@@ -49,6 +49,30 @@ func TestRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec(live, "UPDATE workouts SET title='Recent'; DELETE FROM planned_sessions; DELETE FROM garmin_activities")
+	for name, mutation := range map[string]string{
+		"invalid reps":     "INSERT INTO sets(workout_id,position,exercise,reps,unit) SELECT id,0,'Squat','oops','lb' FROM workouts",
+		"invalid targets":  "UPDATE planned_sessions SET targets='oops'",
+		"invalid distance": "UPDATE garmin_activities SET distance_m='oops'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := filepath.Join(t.TempDir(), "bad.db")
+			data, err := os.ReadFile(backup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(bad, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			exec(bad, mutation)
+			if preview, err := e.StageRestore(bad); err == nil || preview != "" {
+				t.Fatalf("unexpected preview %q, error %v", preview, err)
+			}
+			if e.Restore(recovery) == nil {
+				t.Fatal("restored unreadable records")
+			}
+			check(e, "Recent")
+		})
+	}
 	stage := func() {
 		t.Helper()
 		preview, err := e.StageRestore(backup)
