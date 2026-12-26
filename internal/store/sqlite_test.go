@@ -74,7 +74,7 @@ func TestMigrateExistingDatabase(t *testing.T) {
 		t.Fatalf("legacy data: %+v %v", got, err)
 	}
 	var version int
-	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 13 {
+	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 14 {
 		t.Fatalf("migration version: %d %v", version, err)
 	}
 }
@@ -192,6 +192,7 @@ func TestVersionNineSetCompletion(t *testing.T) {
 				ALTER TABLE sets DROP COLUMN duration_seconds;
 				ALTER TABLE workouts DROP COLUMN notes;
 				ALTER TABLE planned_sessions DROP COLUMN targets;
+				DROP TABLE routines;
 				PRAGMA user_version = 9;`
 			if variant == "missing" {
 				script += "ALTER TABLE sets DROP COLUMN completed;"

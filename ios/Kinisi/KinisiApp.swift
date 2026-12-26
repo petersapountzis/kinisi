@@ -110,6 +110,7 @@ private struct RootView: View {
                             Button("Resume " + active.title, systemImage: "play.fill") { store.present(.workout(active)) }
                         }
                         Button("Log workout", systemImage:"dumbbell") { store.present(.workout(Workout(date:Day.key(),title:""))) }
+                        Button("Strength routines", systemImage: "list.bullet.rectangle") { store.present(.routines) }
                         Button("Plan session", systemImage:"calendar.badge.plus") { store.present(.plan(Plan(date:Day.key(),title:""))) }
                     } label: {
                         Image(systemName:"plus.circle.fill").font(.title2).foregroundStyle(Color.ink)
@@ -123,6 +124,7 @@ private struct RootView: View {
                         SessionRecap(workoutID: w.id)
                     } else { WorkoutEditor(workout: w) }
                 case .suggestion(let s): WorkoutEditor(workout:Workout(date:s.date,title:s.title),suggestion:s)
+                case .routines: RoutineLibrary()
                 case .settings: SettingsView()
                 case .activity(let a):
                     if a.localDay < Day.key() {
