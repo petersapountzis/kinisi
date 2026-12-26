@@ -98,7 +98,8 @@ enum Credentials {
     private let db = Database()
     @Published var sheet: Sheet?
     @Published private(set) var workouts: [Workout] = []
-    @Published private(set) var activities: [Activity] = []
+    @Published var imports = ImportReview([])
+    var activities: [Activity] { imports.counted }
     @Published private(set) var exercises: [Exercise] = []
     @Published private(set) var suggestions: [Suggestion] = []
     @Published private(set) var plans: [Plan] = []
@@ -194,7 +195,7 @@ enum Credentials {
             let p = try await db.read("plans"+range, as:[Plan].self)
             let s = try await db.read("forecast?from="+Day.key(), as:[Suggestion].self)
             guard generation == ticket else { return }
-            workouts = w; activities = a; plans = p; suggestions = s
+            workouts = w; imports = ImportReview(a); plans = p; suggestions = s
             ready = true
             error = nil
             if !checkedForResume {

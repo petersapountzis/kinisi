@@ -34,8 +34,15 @@ struct SettingsView: View {
                 }
                 ActivityConnection()
                 Section {
+                    NavigationLink {
+                        ImportReviewView()
+                    } label: {
+                        LabeledContent("Review overlaps", value: String(store.imports.pending.count) + " pending")
+                    }
+                }
+                Section {
                     LabeledContent("Workouts", value: String(store.workouts.count))
-                    LabeledContent("Imported activities", value:String(store.activities.count))
+                    LabeledContent("Imported activities", value:String(store.imports.all.count))
                     if let backup {
                         ShareLink(item:backup) { Label("Share database copy",systemImage:"square.and.arrow.up") }
                     } else {
@@ -271,5 +278,66 @@ private struct ProviderPicker: View {
         }
         .pickerStyle(.segmented)
         .onChange(of: provider) { _, _ in key = "" }
+    }
+}
+
+private struct ImportReviewView: View {
+    @EnvironmentObject var store: KinisiStore
+
+    var body: some View {
+        List {
+            if store.imports.pairs.isEmpty {
+                Text("No overlapping imports found.")
+            } else {
+                Text("Both count until you choose. Notes and lift links stay with the original imports.")
+                    .foregroundStyle(.secondary)
+                ForEach(store.imports.pending) { pair in
+                    review(pair)
+                }
+                ForEach(store.imports.pairs.filter { store.imports.decisions[$0.id] != nil }) { pair in
+                    review(pair)
+                }
+            }
+        }
+        .navigationTitle("Review overlaps")
+    }
+
+    private func review(_ pair: ImportPair) -> some View {
+        let choice = store.imports.decisions[pair.id]
+        return Section(choice == nil ? "Possible overlap" : "Reviewed") {
+            ForEach([pair.first, pair.second]) { activity in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(activity.sourceName + " · " + activity.activityName).bold()
+                    Text(activity.startTimeLocal).monospacedDigit()
+                    if let duration = activity.duration {
+                        Text(Duration.seconds(duration).formatted(.time(pattern: .hourMinuteSecond)))
+                    }
+                    if let distance = activity.distance {
+                        Text("\(activity.miles, specifier: "%.2f") mi · \(distance, specifier: "%.0f") m")
+                    }
+                    if store.workouts.contains(where: { $0.garminActivityId == activity.id }) {
+                        Label("Linked lift", systemImage: "link")
+                    }
+                    if !activity.notes.isEmpty { Text(activity.notes).foregroundStyle(.secondary) }
+                    if choice == nil {
+                        let other = activity.id == pair.first.id ? pair.second : pair.first
+                        Button("Count only " + activity.sourceName) {
+                            store.imports.choose(String(activity.id), for: pair)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(!store.imports.canChoose(activity, over: other))
+                    } else if choice == String(activity.id) {
+                        Label("Counts toward totals", systemImage: "checkmark")
+                    }
+                }
+            }
+            if choice == nil {
+                Button("Keep both") { store.imports.choose("both", for: pair) }
+            } else {
+                Button(choice == "both" ? "Undo keep both" : "Undo selection") {
+                    store.imports.choose(nil, for: pair)
+                }
+            }
+        }
     }
 }

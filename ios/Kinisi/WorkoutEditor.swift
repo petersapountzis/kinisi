@@ -308,7 +308,7 @@ struct WorkoutEditor: View {
     }
 
     private var matches: [Activity] {
-        store.activities.filter {
+        store.imports.all.filter {
             $0.activityId == draft.workout.garminActivityId ||
             ($0.startTimeLocal.hasPrefix(draft.workout.date) &&
              ["strength_training", "fitness_equipment"].contains($0.activityType.typeKey.lowercased()))

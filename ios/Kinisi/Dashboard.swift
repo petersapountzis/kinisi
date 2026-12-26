@@ -782,14 +782,14 @@ struct Dashboard: View {
                     session(lift.title, detail: progress, color: .iris, drag: ScheduledSession(lift, activeID: store.activeWorkout?.id)) {
                         store.present(.workout(lift))
                     }
-                    if let activity = day.activities.first(where: { $0.activityId == lift.garminActivityId }) {
+                    if let activity = day.activities.first(where: { $0.represents(lift.garminActivityId) }) {
                         Button { store.present(.activity(activity)) } label: {
                             Text("Imported · " + activity.detail).font(.caption).foregroundStyle(Color.muted)
                                 .frame(minHeight: 44, alignment: .leading)
                         }
                     }
                 }
-                ForEach(day.activities.filter { !linked.contains($0.activityId) }) { activity in
+                ForEach(day.activities.filter { !$0.linked(to: linked) }) { activity in
                     let run = activity.running ? week.runEstimate(for: activity)?.label : nil
                     let detail = [run, activity.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                     session(activity.activityName, detail: detail,
@@ -932,7 +932,7 @@ private struct ActivityYear: View {
             totals[workout.date, default: 0] += 1
             if let link = workout.garminActivityId { links.insert(link) }
         }
-        for activity in activities where !links.contains(activity.activityId) {
+        for activity in activities where !activity.linked(to: links) {
             totals[String(activity.startTimeLocal.prefix(10)), default: 0] += 1
         }
         return (-363...0).map { day in

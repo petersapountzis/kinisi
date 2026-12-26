@@ -106,7 +106,7 @@ private struct TrainingLoad {
         let runs = recent.filter(\.running)
         let lifts = workouts.filter { $0.date >= boundaries.last! && $0.date <= today && $0.sets.contains(where: \.completed) }
         let linked = Set(lifts.compactMap(\.garminActivityId))
-        let gym = recent.filter { $0.strength && !linked.contains($0.activityId) }
+        let gym = recent.filter { $0.strength && !$0.linked(to: linked) }
         let byDistance = runs.allSatisfy { $0.miles > 0 }
         func bucket(_ date: String) -> Int { boundaries.firstIndex { date >= $0 }! }
         var running = Array(repeating: 0.0, count: 5)
@@ -195,7 +195,7 @@ struct WeeklyPlan {
         let sessions = workouts.filter { week.contains($0.date) }
         let completed = sessions.filter { $0.date <= now && $0.sets.contains(where: \.completed) }
         let linked = Set(completed.compactMap(\.garminActivityId))
-        let gym = logged.filter { $0.strength && !linked.contains($0.activityId) }
+        let gym = logged.filter { $0.strength && !$0.linked(to: linked) }
         lifts = completed.count + gym.count
         let scheduled = plans.filter { week.contains($0.date) && $0.status != "skipped" && $0.date >= now }
         let lifted = Set(completed.map(\.date) + gym.map(\.localDay))
@@ -399,6 +399,104 @@ extension WorkoutSessions {
             guard plan.status == "planned" else { return false }
             if plan.kind == "run" { return !activities.contains(where: \.running) }
             return !activities.contains(where: \.strength) && !workouts.contains { !isFinished($0) && $0.sets.contains(where: \.completed) }
+        }
+    }
+}
+
+// Namespaces mirror internal/wearable. Keep original IDs on editable records.
+extension Activity {
+    var sourceName: String {
+        switch id >> 51 {
+        case 0: return "Garmin"
+        case 1: return "Fitbit"
+        case 2: return "WHOOP"
+        default: return "Unknown"
+        }
+    }
+
+    func represents(_ link: Int64?) -> Bool {
+        guard let link else { return false }
+        return id == link || alternateIDs?.contains(link) == true
+    }
+
+    func linked(to links: Set<Int64>) -> Bool {
+        links.contains(id) || alternateIDs?.contains(where: links.contains) == true
+    }
+}
+
+struct ImportPair: Identifiable {
+    let first, second: Activity
+    var id: String { "\(first.id)/\(second.id)" }
+}
+
+struct ImportReview {
+    let all: [Activity]
+    let pairs: [ImportPair]
+    private(set) var counted: [Activity]
+    private(set) var decisions: [String: String]
+    private static let key = "wearableOverlapChoices.v1"
+
+    init(_ imports: [Activity], defaults: UserDefaults = .standard) {
+        all = imports
+        decisions = defaults.dictionary(forKey: Self.key) as? [String: String] ?? [:]
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = TimeZone(secondsFromGMT: 0)
+        parser.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        var days: [String: [(Activity, Date)]] = [:]
+        var matches = [ImportPair]()
+        for a in imports where a.id > 0 && a.sourceName != "Unknown" {
+            guard let seconds = a.duration, seconds > 0,
+                  !["", "unknown", "other"].contains(a.activityType.typeKey),
+                  let start = parser.date(from: a.startTimeLocal.replacingOccurrences(of: "T", with: " ")) else { continue }
+            for (b, time) in days[a.localDay] ?? [] {
+                guard a.sourceName != b.sourceName, a.activityType == b.activityType,
+                      abs(start.timeIntervalSince(time)) <= 120,
+                      let duration = b.duration,
+                      abs(seconds - duration) <= min(120, min(seconds, duration) * 0.05) else { continue }
+                if let x = a.distance, let y = b.distance, abs(x - y) > min(x, y) * 0.05 { continue }
+                matches.append(a.id < b.id ? ImportPair(first: a, second: b) : ImportPair(first: b, second: a))
+            }
+            days[a.localDay, default: []].append((a, start))
+        }
+        pairs = matches
+        counted = imports
+        apply()
+    }
+
+    var pending: [ImportPair] {
+        let active = Set(counted.map(\.id))
+        return pairs.filter { decisions[$0.id] == nil && active.contains($0.first.id) && active.contains($0.second.id) }
+    }
+
+    // A counted import can represent several providers, but cannot itself be excluded.
+    func canChoose(_ winner: Activity, over loser: Activity) -> Bool {
+        counted.contains { $0.id == winner.id } &&
+        counted.contains { $0.id == loser.id && $0.alternateIDs == nil } &&
+        !pairs.contains { decisions[$0.id] == "both" && ($0.first.id == loser.id || $0.second.id == loser.id) }
+    }
+
+    mutating func choose(_ choice: String?, for pair: ImportPair, defaults: UserDefaults = .standard) {
+        decisions[pair.id] = choice
+        defaults.set(decisions, forKey: Self.key)
+        apply()
+    }
+
+    private mutating func apply() {
+        var aliases = [Int64: [Int64]]()
+        var omitted = Set<Int64>()
+        for pair in pairs {
+            guard let choice = decisions[pair.id], choice != "both" else { continue }
+            let (winner, loser) = choice == String(pair.first.id) ? (pair.first, pair.second) : (pair.second, pair.first)
+            guard choice == String(winner.id), !omitted.contains(winner.id), aliases[loser.id] == nil,
+                  omitted.insert(loser.id).inserted else { continue }
+            aliases[winner.id, default: []].append(loser.id)
+        }
+        counted = all.compactMap { activity in
+            guard !omitted.contains(activity.id) else { return nil }
+            var result = activity
+            result.alternateIDs = aliases[activity.id]
+            return result
         }
     }
 }

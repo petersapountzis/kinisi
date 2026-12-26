@@ -43,9 +43,61 @@ struct ProgressTests {
         later.activityId += 1
         later.startTimeLocal = today + " 15:00:00"
         let imports = [first, copy, later]
-        let counted = imports
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var review = ImportReview(imports, defaults: defaults)
+        precondition(review.pending.count == 1 && review.counted == imports)
+        let pair = review.pending[0]
+        review.choose(String(first.id), for: pair, defaults: defaults)
+        let restarted = ImportReview(imports.reversed(), defaults: UserDefaults(suiteName: suite)!)
+        let counted = restarted.counted
+        precondition(restarted.pending.isEmpty && counted.map(\.id) == [later.id, first.id])
+        func week(_ items: [Activity], _ lifts: [Workout] = []) -> WeeklyPlan {
+            WeeklyPlan(today: Day.formatter.date(from: today)!, activities: items, workouts: lifts,
+                       plans: [], forecast: [], mileGoal: 3, runGoal: 3, liftGoal: 2)
+        }
+        precondition(week(imports).routes.isEmpty)
+        precondition(week(counted).runs == 2 && week(counted).miles == 2 && week(counted).routes.count == 1)
+        review.choose(nil, for: pair, defaults: defaults)
+        precondition(review.pending.count == 1 && review.counted == imports)
+        review.choose("both", for: pair, defaults: defaults)
+        review = ImportReview(imports, defaults: defaults)
+        precondition(review.pending.isEmpty && review.counted == imports)
+        review.choose(nil, for: pair, defaults: defaults)
+        var mismatch = copy
+        mismatch.distance = 3000
+        precondition(ImportReview([first, mismatch], defaults: defaults).pairs.isEmpty)
+        mismatch.distance = nil
+        precondition(ImportReview([first, mismatch], defaults: defaults).pairs.count == 1)
+        mismatch.duration = 400
+        precondition(ImportReview([first, mismatch], defaults: defaults).pairs.isEmpty)
+        mismatch.duration = nil
+        precondition(ImportReview([first, mismatch], defaults: defaults).pairs.isEmpty)
+        mismatch = copy
+        mismatch.activityId = 12
+        precondition(ImportReview([first, mismatch], defaults: defaults).pairs.isEmpty)
+        copy.activityType.typeKey = "strength_training"
+        precondition(ImportReview([first, copy], defaults: defaults).pairs.isEmpty)
+        first.activityType = copy.activityType
+        first.notes = "Original notes"
+        copy.notes = "Other notes"
+        var lift = workouts[0]
+        lift.garminActivityId = first.id
+        review = ImportReview([first, copy], defaults: defaults)
+        review.choose(String(copy.id), for: review.pending[0], defaults: defaults)
+        precondition(review.all == [first, copy] && review.counted[0].represents(lift.garminActivityId))
+        precondition(week(review.counted, [lift]).lifts == 1)
+        precondition(TrainingProgress(window: window, workouts: [lift], activities: review.counted).current.sets == 3)
         precondition(TrainingProgress(window: window, workouts: [], activities: counted).current.miles == 2,
                      "Choosing one morning run must leave two miles including the afternoon run")
+        var third = copy
+        third.activityId = (2 << 51) + 11
+        review = ImportReview([first, copy, third], defaults: defaults)
+        precondition(review.pending.count == 1 && !review.canChoose(third, over: copy))
+        review.choose(String(copy.id), for: review.pending[0], defaults: defaults)
+        precondition(review.counted.count == 1 && review.pending.isEmpty)
+        precondition(week(review.counted, [lift]).lifts == 1)
         print("Progress checks passed")
     }
 }

@@ -212,7 +212,7 @@ private struct SessionRecap: View {
         let lifts = store.workouts.filter { $0.date < today }
         let linked = Set(lifts.compactMap(\.garminActivityId))
         var items = lifts.map { ($0.date, Entry.lift($0.id)) }
-        for a in store.activities where a.localDay < today && (!linked.contains(a.id) || selected == .imported(a.id)) {
+        for a in store.activities where a.localDay < today && (!a.linked(to: linked) || selected == .imported(a.id)) {
             items.append((a.startTimeLocal, .imported(a.id)))
         }
         return items.sorted { $0.0 < $1.0 }.map { $0.1 }
@@ -247,7 +247,7 @@ private struct SessionRecap: View {
 
     private var activity: Activity? {
         guard let id = activityID ?? workout?.garminActivityId else { return nil }
-        return store.activities.first { $0.activityId == id }
+        return store.imports.all.first { $0.activityId == id }
     }
 
     private func metric(_ label: String, _ value: String) -> some View {

@@ -227,6 +227,19 @@ func TestAutomaticStrengthLinkReconsideredWhenAmbiguous(t *testing.T) {
 	if err != nil || got[0].GarminActivityID == nil {
 		t.Fatalf("initial link: %+v %v", got, err)
 	}
+	duration := 1800.0
+	first.Duration = &duration
+	duplicate := first
+	duplicate.ID += 1 << 51
+	for i := 0; i < 2; i++ {
+		if err = db.ImportActivities(ctx, []garmin.Activity{first, duplicate}); err != nil {
+			t.Fatal(err)
+		}
+		got, err = db.List(ctx, w.Date, w.Date)
+		if err != nil || got[0].GarminActivityID == nil || *got[0].GarminActivityID != first.ID {
+			t.Fatalf("overlap cleared existing link: %+v %v", got, err)
+		}
+	}
 	second := garmin.Activity{ID: 2, StartLocal: "2026-12-23 09:00:00", Type: garmin.ActivityType{Key: "strength_training"}}
 	if err = db.ImportActivities(ctx, []garmin.Activity{second}); err != nil {
 		t.Fatal(err)
