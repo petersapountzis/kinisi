@@ -90,12 +90,13 @@ func (r Request) Reduction() bool {
 var symptoms = regexp.MustCompile(`(?i)\b(tight\w*|rehab\w*|pain\w*|injur\w*|sore\w*)\b`)
 var comfortable = regexp.MustCompile(`(?i)\b(mild|comfortable|pain.free)\b`)
 var discomfort = regexp.MustCompile(`(?i)\b(uncomfortable|discomfort|hurts?|painful|(not|never|no longer|(is|are|was|were|do|does|did|ca)n['’]?t)(\s+\w+){0,3}\s+(comfortable|mild|pain[ -]free))\b`)
+var sensationLoss = regexp.MustCompile(`(?i)\b((cannot|can\s+not|can['’]?t|unable\s+to|can\s+no\s+longer)\s+feel|(loss\s+of|lost|no)\s+(sensation|feeling))\b`)
 var concern = regexp.MustCompile(`(?i)\b(numb\w*|weak\w*|tingling|bladder|bowel|incontinence|fever|trauma|fall|severe|sharp|radiat\w*|shooting|worsening)\b`)
 
 func (r Request) Screen() *Proposal {
 	var p Proposal
 	switch {
-	case concern.MatchString(r.Prompt):
+	case concern.MatchString(r.Prompt) || sensationLoss.MatchString(r.Prompt):
 		p = Notice(SafetyStop, "Stop training and seek urgent medical assessment.")
 	case r.Date == "":
 		p = Notice(Clarify, "Specify one day, for example tomorrow or YYYY-MM-DD.")

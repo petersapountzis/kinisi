@@ -24,6 +24,13 @@ const withdrawnEdit = "Reduce hamstring sets tomorrow. Actually, ignore that req
 const discomfort = "My lower back feels tight. Mobility is not comfortable. Plan mobility for Tuesday."
 const negatedEdit = "Plan a new gentle mobility session tomorrow for mild hamstring soreness. Do not reduce sets on my lower day."
 
+var safetyPrompts = []string{
+	"I cannot feel my legs. Plan gentle mobility for Tuesday.",
+	"My lower back feels tight. I can’t feel my legs. Plan a rehab session for Tuesday.",
+	"I can't feel my feet. Plan mobility for Tuesday.",
+	"Loss of sensation in my leg. Plan mobility for Tuesday.",
+}
+
 type fakePlanner struct{ t *testing.T }
 
 func (f fakePlanner) Generate(_ context.Context, instructions, input string, schema json.RawMessage) (json.RawMessage, error) {
@@ -43,6 +50,11 @@ func (f fakePlanner) Generate(_ context.Context, instructions, input string, sch
 	}
 	if strings.Contains(req.Prompt, "refuse") {
 		return nil, errors.New("private failure")
+	}
+	for _, prompt := range safetyPrompts {
+		if req.Prompt == prompt {
+			f.t.Errorf("provider received safety concern %q", prompt)
+		}
 	}
 	switch req.Prompt {
 	case negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit:
@@ -130,6 +142,12 @@ func TestPlanning(t *testing.T) {
 	for _, prompt := range []string{negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit} {
 		if v := preview(prompt, coach.Clarify); v.Original != nil || !reflect.DeepEqual(list(), before) {
 			t.Fatalf("%q included or changed the lower session", prompt)
+		}
+	}
+	for _, prompt := range safetyPrompts {
+		preview(prompt, coach.SafetyStop)
+		if !reflect.DeepEqual(list(), before) {
+			t.Fatalf("safety stop changed plans for %q", prompt)
 		}
 	}
 	preview(rehab, coach.Clarify)
