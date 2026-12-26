@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
+	"strings"
 
 	"github.com/petersapountzis/kinisi/internal/store/db"
 	"github.com/petersapountzis/kinisi/internal/store/db/queries"
@@ -224,11 +226,39 @@ func ValidateBackupReads(ctx context.Context, conn *sql.DB) error {
 	if err := checkRecords(s.List(ctx, "", end)); err != nil {
 		return fmt.Errorf("unreadable workouts: %w", err)
 	}
-	if err := checkRecords(queries.New(conn).ListGarminActivities(ctx, queries.ListGarminActivitiesParams{StartedLocal_2: end})); err != nil {
+	activities, err := queries.New(conn).ListGarminActivities(ctx, queries.ListGarminActivitiesParams{StartedLocal_2: end})
+	if err := checkRecords(activities, err); err != nil {
 		return fmt.Errorf("unreadable activities: %w", err)
 	}
-	if err := checkRecords(s.Plans(ctx, "", end)); err != nil {
+	// Dashboard converts rounded minutes and running pace to Swift Int64.
+	// Bound absolute seconds so any displayed subset also fits.
+	var seconds float64
+	for _, a := range activities {
+		duration := a.DurationS.Float64
+		seconds += math.Abs(duration)
+		if math.Round(seconds/60) >= 1<<63 {
+			return fmt.Errorf("activity durations exceed display range")
+		}
+		if distance := a.DistanceM.Float64; distance > 0 && duration > 0 && strings.Contains(strings.ToLower(a.ActivityType), "run") {
+			if math.Round(duration*1609.344/distance) >= 1<<63 {
+				return fmt.Errorf("activity %d pace exceeds display range", a.ID)
+			}
+		}
+	}
+	plans, err := s.Plans(ctx, "", end)
+	if err := checkRecords(plans, err); err != nil {
 		return fmt.Errorf("unreadable plans: %w", err)
+	}
+	// Swift requires an array and a non-null Boolean for every target.
+	for _, plan := range plans {
+		if plan.Sets == nil {
+			return fmt.Errorf("plan %d has null targets", plan.ID)
+		}
+		for _, set := range plan.Sets {
+			if set.Completed == nil {
+				return fmt.Errorf("plan %d target lacks completed flag", plan.ID)
+			}
+		}
 	}
 	if err := checkRecords(s.Food(ctx, "", end)); err != nil {
 		return fmt.Errorf("unreadable food entries: %w", err)

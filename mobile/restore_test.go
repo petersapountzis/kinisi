@@ -51,6 +51,11 @@ func TestRestore(t *testing.T) {
 	exec(live, "UPDATE workouts SET title='Recent'; DELETE FROM planned_sessions; DELETE FROM garmin_activities")
 	for name, mutation := range map[string]string{
 		"invalid reps":             "INSERT INTO sets(workout_id,position,exercise,reps,unit) SELECT id,0,'Squat','oops','lb' FROM workouts",
+		"null targets":             "UPDATE planned_sessions SET targets='null'",
+		"missing completed":        `UPDATE planned_sessions SET targets='[{"exercise":"Squat","unit":"lb","reps":5}]'`,
+		"overflow pace":            "UPDATE garmin_activities SET duration_s=1e18, distance_m=1",
+		"overflow duration":        "UPDATE garmin_activities SET duration_s=1e100",
+		"overflow total":           "UPDATE garmin_activities SET duration_s=3e20; INSERT INTO garmin_activities(id,name,activity_type,started_local,started_gmt,duration_s) SELECT 43,name,activity_type,started_local,started_gmt,duration_s FROM garmin_activities",
 		"invalid targets":          "UPDATE planned_sessions SET targets='oops'",
 		"invalid distance":         "UPDATE garmin_activities SET distance_m='oops'",
 		"infinite distance":        "UPDATE garmin_activities SET distance_m=1e999",
