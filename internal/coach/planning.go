@@ -56,9 +56,16 @@ var reduction = regexp.MustCompile(`(?i)\b(reduce|less|fewer|decrease|cut|ease|l
 	`((back|up|down|on|the|my|planned|tomorrow['’]s|lower|body|hamstrings?)\s+)*` +
 	`(sets?|reps?|focus|volume|work|workouts?|training|load|intensity|exercises?|sessions?|day)\b`)
 
+// Only attach private session data for a direct request. A conflicting
+// instruction anywhere outside a quoted title vetoes the edit.
+var directive = regexp.MustCompile(`(?i)(^|[.!?,;])\s*((today|tomorrow)\s+)?((can|could|would) you\s+)?(please\s+)?$`)
+var conflict = regexp.MustCompile(`(?i)\b(no|not|never|without|avoid|keep|leave|unchanged|instead|new|create|mobility|cancel|cannot|(do|does|did|should|would|could|ca|wo|must|is|are)n['’]?t)\b`)
+
 func (r Request) Reduction() bool {
 	prompt := quotedTitle.ReplaceAllString(r.Prompt, " ")
-	return strings.Contains(strings.ToLower(prompt), "hamstring") && reduction.MatchString(prompt)
+	match := reduction.FindStringIndex(prompt)
+	return match != nil && directive.MatchString(prompt[:match[0]]) &&
+		strings.Contains(strings.ToLower(prompt), "hamstring") && !conflict.MatchString(prompt)
 }
 
 var symptoms = regexp.MustCompile(`(?i)\b(tight\w*|rehab\w*|pain\w*|injur\w*|sore\w*)\b`)
@@ -72,6 +79,8 @@ func (r Request) Screen() *Proposal {
 		p = Notice(SafetyStop, "Stop training and seek urgent medical assessment.")
 	case r.Date == "":
 		p = Notice(Clarify, "Specify one day, for example tomorrow or YYYY-MM-DD.")
+	case reduction.MatchString(quotedTitle.ReplaceAllString(r.Prompt, " ")) && !r.Reduction():
+		p = Notice(Clarify, "Please request one action for "+r.Date+", either a new mobility session or a reduction in planned hamstring work.")
 	case r.Reduction() && r.Original == nil:
 		p = Notice(Clarify, "Specify one planned lower session by quoting its exact title on "+r.Date+" with at least two sets of a catalog hamstring exercise.")
 	case !r.Reduction() && (!strings.Contains(strings.ToLower(r.Prompt), "mobility") || symptoms.MatchString(r.Prompt) && !comfortable.MatchString(r.Prompt)):

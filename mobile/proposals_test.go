@@ -17,6 +17,8 @@ import (
 
 const sorenessMobility = "Plan gentle mobility tomorrow to ease mild hamstring soreness"
 
+const negatedEdit = "Plan a new gentle mobility session tomorrow for mild hamstring soreness. Do not reduce sets on my lower day."
+
 type fakePlanner struct{ t *testing.T }
 
 func (f fakePlanner) Generate(_ context.Context, instructions, input string, schema json.RawMessage) (json.RawMessage, error) {
@@ -36,6 +38,9 @@ func (f fakePlanner) Generate(_ context.Context, instructions, input string, sch
 	}
 	if strings.Contains(req.Prompt, "refuse") {
 		return nil, errors.New("private failure")
+	}
+	if req.Prompt == negatedEdit {
+		f.t.Errorf("expected local clarification, provider called with original=%t", req.Original != nil)
 	}
 	if req.Prompt == sorenessMobility && req.Original != nil {
 		f.t.Error("mobility request exposed a planned session")
@@ -115,6 +120,9 @@ func TestPlanning(t *testing.T) {
 	}
 	if v := preview(sorenessMobility, coach.CreatePlan); v.Original != nil || !reflect.DeepEqual(list(), before) {
 		t.Fatal("mobility preview included or changed the lower session")
+	}
+	if v := preview(negatedEdit, coach.Clarify); v.Original != nil || !reflect.DeepEqual(list(), before) {
+		t.Fatal("negated edit included or changed the lower session")
 	}
 	preview(rehab, coach.Clarify)
 	preview(mobility+" New numbness", coach.SafetyStop)

@@ -64,3 +64,18 @@ func TestSkipUnneededPlan(t *testing.T) {
 		t.Fatal("shared plan for mobility")
 	}
 }
+
+func TestReductionRequiresDirectRequest(t *testing.T) {
+	for _, prompt := range []string{
+		"Don't reduce hamstring sets tomorrow",
+		"Please don’t reduce hamstring volume tomorrow",
+		"I was told to reduce hamstring sets tomorrow",
+		"Reduce hamstring sets tomorrow. Actually, leave my lower day unchanged.",
+		"Create a new mobility session tomorrow. Reduce hamstring sets.",
+	} {
+		r := Request{Prompt: prompt, Date: "2027-01-05"}
+		if p := r.Screen(); r.Reduction() || p == nil || p.Action != Clarify {
+			t.Errorf("expected local clarification for %q", prompt)
+		}
+	}
+}
