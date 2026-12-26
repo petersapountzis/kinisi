@@ -47,6 +47,14 @@ struct WorkoutSessionTests {
         precondition(!sessions.track(other))
         precondition(stops == 3 && sessions.activeID == 0)
         precondition(sessions.spotlight(today: [other]) == nil)
+        defaults.set(90, forKey: "restSeconds")
+        sessions.finish(lift)
+        precondition(sessions.track(Workout(id: 3, date: Day.key(), title: "Test", sets: [LiftSet(exercise: "Row")])))
+        sessions.resetAfterRestore()
+        precondition(stops == 4 && sessions.activeID == 0 && !sessions.isFinished(lift))
+        precondition(!defaults.bool(forKey: "editorOpen") && defaults.integer(forKey: "restSeconds") == 90)
+        let reopened = WorkoutSessions(defaults: defaults) {}
+        precondition(reopened.activeID == 0 && !reopened.isFinished(lift))
         print("Workout session checks passed")
     }
 }

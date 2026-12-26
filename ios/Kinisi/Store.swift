@@ -47,6 +47,28 @@ private actor Database {
         try await Task.detached(priority: .utility) { try db.syncProvider(provider, key: key) }.value
     }
 
+    func stageRestore(_ url: URL) throws -> String {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let db = try open()
+        var coordinationError: NSError?
+        var failure: NSError?
+        var preview = ""
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { file in
+            preview = db.stageRestore(file.path, error: &failure)
+        }
+        if let error = coordinationError ?? failure { throw error }
+        return preview
+    }
+
+    func cancelRestore() { engine?.cancelRestore() }
+
+    func restore() throws -> URL {
+        let recovery = URL.applicationSupportDirectory.appendingPathComponent("Kinisi-before-\(UUID().uuidString).db")
+        try open().restore(recovery.path)
+        return recovery
+    }
+
     func export() throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -105,6 +127,45 @@ enum Credentials {
     @Published var error: String?
     @Published var syncMessage = ""
     @Published var syncing = false
+    @Published private(set) var restoring = false
+    var canRestore: Bool { ready && !syncing && !startingWorkout && activeWorkout == nil }
+
+    func stageRestore(_ url: URL) async throws -> String {
+        guard canRestore, !restoring else { throw CocoaError(.fileLocking) }
+        restoring = true
+        do { return try await db.stageRestore(url) }
+        catch {
+            await cancelRestore()
+            throw error
+        }
+    }
+
+    func cancelRestore() async {
+        await db.cancelRestore()
+        restoring = false
+    }
+
+    func restore() async throws -> URL {
+        guard restoring, canRestore else {
+            await cancelRestore()
+            throw CocoaError(.fileLocking)
+        }
+        defer { restoring = false }
+        generation += 1
+        let recovery = try await db.restore()
+        sessions.resetAfterRestore()
+        accepted.removeAll()
+        clearGuidance()
+        syncMessage = ""
+        workouts = []
+        activities = []
+        plans = []
+        suggestions = []
+        ready = false
+        await reload()
+        return recovery
+    }
+
     @Published var ready = false
     @Published private(set) var startingWorkout = false
     @Published private(set) var sessions = WorkoutSessions(defaults: .standard) { RestTimer.shared.finish() }
@@ -161,7 +222,7 @@ enum Credentials {
     }
 
     func start(_ suggestion: Suggestion) async {
-        guard !startingWorkout, sheet == nil else { return }
+        guard !restoring, !startingWorkout, sheet == nil else { return }
         if let activeWorkout { present(.workout(activeWorkout)); return }
         // WeeklyPlan can shift the date and explanation around a long run.
         guard suggestions.contains(where: { $0.title == suggestion.title && $0.exercises == suggestion.exercises }) else {
@@ -207,8 +268,9 @@ enum Credentials {
     }
 
     func refresh(force: Bool = true) async {
+        guard !restoring else { return }
         await reload()
-        guard !syncing, ready, force || Date().timeIntervalSince(lastAttempt) > 300,
+        guard !restoring, !syncing, ready, force || Date().timeIntervalSince(lastAttempt) > 300,
               let connection = Credentials.load() else { return }
         syncing = true
         lastAttempt = Date()

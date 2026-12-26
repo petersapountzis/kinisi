@@ -35,15 +35,19 @@ func TestRestore(t *testing.T) {
 			t.Fatalf("%s %v", body, err)
 		}
 	}
-	exec(live, "PRAGMA journal_mode=WAL; INSERT INTO workouts(date,title) VALUES('2026-01-02','Original')")
+	exec(live, `PRAGMA journal_mode=WAL;
+        INSERT INTO garmin_activities(id,name,activity_type,started_local,started_gmt)
+        VALUES(42,'Morning','running','2026-01-02 09:00:00','2026-01-02 09:00:00');
+        INSERT INTO planned_sessions(date,title,kind,status) VALUES('2026-01-03','Race','run','planned');
+        INSERT INTO workouts(date,title) VALUES('2026-01-02','Original')`)
 	if err = e.Export(backup); err != nil {
 		t.Fatal(err)
 	}
-	exec(live, "UPDATE workouts SET title='Recent'")
+	exec(live, "UPDATE workouts SET title='Recent'; DELETE FROM planned_sessions; DELETE FROM garmin_activities")
 	stage := func() {
 		t.Helper()
 		preview, err := e.StageRestore(backup)
-		if err != nil || preview != "1 workouts, 0 activities, 0 plans" {
+		if err != nil || preview != "Workouts: 1, activities: 1, plans: 1" {
 			t.Fatalf("%q %v", preview, err)
 		}
 		check(e, "Recent")
@@ -53,6 +57,11 @@ func TestRestore(t *testing.T) {
 	if e.Restore(recovery) == nil {
 		t.Fatal("restored after cancellation")
 	}
+	stage()
+	if e.Restore(backup) == nil {
+		t.Fatal("overwrote existing recovery destination")
+	}
+	check(e, "Recent")
 	stage()
 	exec(live, "CREATE TRIGGER fail BEFORE INSERT ON workouts BEGIN SELECT RAISE(ABORT,'simulated failure'); END")
 	if err = e.Restore(recovery); err == nil || !strings.Contains(err.Error(), "simulated failure") {
@@ -68,16 +77,30 @@ func TestRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(e, "Original")
-	old, err := Open(recovery)
+	for route, expected := range map[string]string{"plans": "Race", "activities": "Morning"} {
+		body, err := e.Request("GET", "/api/"+route+"?from=2026-01-01&to=2026-12-31", "")
+		if err != nil || !strings.Contains(body, expected) {
+			t.Fatalf("%s %v", body, err)
+		}
+	}
+	old, err := Open(filepath.Join(dir, "second.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer old.Close()
 	check(old, "Recent")
-	for name, query := range map[string]string{"unrelated": "CREATE TABLE other(id INTEGER); PRAGMA user_version=1", "newer": "PRAGMA user_version=999", "foreign": "PRAGMA foreign_keys=OFF; INSERT INTO automatic_strength_links VALUES(999,999)", "missing": "DROP TABLE food_entries", "corrupt": ""} {
+	for name, query := range map[string]string{
+		"unrelated": "CREATE TABLE other(id INTEGER); PRAGMA user_version=13",
+		"newer":     "PRAGMA user_version=999",
+		"foreign":   "PRAGMA foreign_keys=OFF; INSERT INTO automatic_strength_links VALUES(999,999)",
+		"missing":   "DROP TABLE food_entries",
+		"corrupt":   "",
+	} {
 		path := filepath.Join(dir, name)
-		if err = e.Export(path); err != nil {
-			t.Fatal(err)
+		if name != "unrelated" {
+			if err = e.Export(path); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if query != "" {
 			exec(path, query)

@@ -156,6 +156,15 @@ struct WorkoutSessions {
         defaults.removeObject(forKey: "activeWorkoutID")
     }
 
+    mutating func resetAfterRestore() {
+        activeID = 0
+        finished.removeAll()
+        for key in ["activeWorkoutID", "finishedWorkoutDates", "editorOpen"] {
+            defaults.removeObject(forKey: key)
+        }
+        finishRest()
+    }
+
     mutating func delete(_ id: Int64) {
         finished.removeValue(forKey: String(id))
         defaults.set(finished, forKey: "finishedWorkoutDates")

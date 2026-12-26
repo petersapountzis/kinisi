@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject var store: KinisiStore
@@ -6,6 +7,11 @@ struct SettingsView: View {
     @AppStorage("appearance") var appearance = "system"
     @AppStorage("restSeconds") private var restSeconds = 90
     @State private var backup: URL?
+    @State private var picking = false
+    @State private var confirming = false
+    @State private var preview = ""
+    @State private var restored = false
+    @AppStorage("latestRecovery") private var latestRecovery = ""
     @State private var exporting = false
     @State private var error = ""
     var body: some View {
@@ -48,6 +54,19 @@ struct SettingsView: View {
                             }
                         }.disabled(exporting || store.syncing)
                     }
+                    Button("Restore from Files…") {
+                        error = ""
+                        restored = false
+                        picking = true
+                    }.disabled(exporting || !store.canRestore)
+                    if store.activeWorkout != nil { Text("Finish your workout before restoring.") }
+                    if store.restoring { ProgressView(confirming ? "Review backup" : "Preparing data…") }
+                    if restored { Text("Backup restored.") }
+                    if !latestRecovery.isEmpty {
+                        ShareLink(item: URL.applicationSupportDirectory.appendingPathComponent(latestRecovery)) {
+                            Label("Share pre-restore backup", systemImage: "square.and.arrow.up")
+                        }
+                    }
                 } header: { Text("On this iPhone") } footer: {
                     Text("Save a private copy to Files before the trial ends. The database includes training history. Profile, preferences and keys are separate. Changes stay on this device.")
                 }
@@ -62,8 +81,33 @@ struct SettingsView: View {
                     }
                 }
             }
+            .disabled(store.restoring)
+            .interactiveDismissDisabled(store.restoring)
+            .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
+                Task {
+                    do {
+                        preview = try await store.stageRestore(result.get())
+                        confirming = true
+                    } catch { self.error = error.localizedDescription }
+                }
+            }
+            .alert("Replace training data?", isPresented: $confirming) {
+                Button("Cancel", role: .cancel) { Task { await store.cancelRestore() } }
+                Button("Replace data", role: .destructive) {
+                    Task {
+                        do {
+                            let recovery = try await store.restore()
+                            latestRecovery = recovery.lastPathComponent
+                            backup = nil
+                            restored = true
+                        } catch { self.error = error.localizedDescription }
+                    }
+                }
+            } message: {
+                Text("\(preview)\nThis replaces all local database records. Kinisi saves a recovery copy first. Profile, preferences and connections stay on this iPhone.")
+            }
             .navigationTitle("Profile")
-            .toolbar { Button("Done") { dismiss() } }
+            .toolbar { Button("Done") { dismiss() }.disabled(store.restoring) }
         }
     }
 }

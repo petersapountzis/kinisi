@@ -114,7 +114,7 @@ func validateBackup(uri string) (string, error) {
 		return "", err
 	}
 	// Compare the migrated schema against a fresh install before copying rows.
-	const schema = "SELECT group_concat(sql, char(10)) FROM (SELECT sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name)"
+	const schema = "SELECT group_concat(sql, char(10)) FROM (SELECT sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name)"
 	var want, got string
 	if err = reference.QueryRow(schema).Scan(&want); err != nil {
 		return "", err
@@ -130,7 +130,7 @@ func validateBackup(uri string) (string, error) {
 	}
 	var workouts, activities, plans int
 	err = candidate.QueryRow("SELECT (SELECT count(*) FROM workouts),(SELECT count(*) FROM garmin_activities),(SELECT count(*) FROM planned_sessions)").Scan(&workouts, &activities, &plans)
-	return fmt.Sprintf("%d workouts, %d activities, %d plans", workouts, activities, plans), err
+	return fmt.Sprintf("Workouts: %d, activities: %d, plans: %d", workouts, activities, plans), err
 }
 
 func checkIntegrity(conn *sql.DB) error {
