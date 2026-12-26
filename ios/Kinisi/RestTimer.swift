@@ -127,18 +127,18 @@ final class RestTimer: ObservableObject {
     }
 
     private func schedule(_ end: Date) {
-        let now = now()
-        guard end > now else { stop(); return }
+        let started = now()
+        guard end > started else { stop(); return }
         expiry?.cancel()
         defaults.set(end, forKey: "restEnd")
         deadline = end
         alerts.replace(with: alertsEnabled ? end : nil)
         #if os(iOS)
-        rest = now...end
+        rest = started...end
         #endif
         publish()
-        expiry = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(end.timeIntervalSince(now))) }
+        expiry = Task { [weak self, now] in
+            do { try await Task.sleep(for: .seconds(max(0, end.timeIntervalSince(now())))) }
             catch { return }
             guard !Task.isCancelled else { return }
             self?.expire(end) {
