@@ -236,7 +236,7 @@ struct WeeklyPlan {
         let plannedLifts = upcoming.filter { $0.kind == "strength" }
         let gymDays = activities.filter { $0.strength && $0.localDay >= yesterday }
         var legDays = Set(fixedLifts.filter { usesLegs($0.title, $0.sets.map(\.exercise)) }.map(\.date))
-        legDays.formUnion(plannedLifts.filter { usesLegs($0.title) }.map(\.date))
+        legDays.formUnion(plannedLifts.filter { usesLegs($0.title, $0.sets.map(\.exercise)) }.map(\.date))
         legDays.formUnion(gymDays.filter { usesLegs($0.activityName) }.map(\.localDay))
         let fixedDays = Set(fixedLifts.map(\.date) + plannedLifts.map(\.date) + gymDays.map(\.localDay))
         let horizon = (index...(index + 6)).map(key)
