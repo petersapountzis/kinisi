@@ -1,4 +1,5 @@
 import Foundation
+import BackgroundTasks
 import Mobile
 import Security
 import SwiftUI
@@ -41,10 +42,13 @@ private actor Database {
         catch { throw NSError(domain: "Kinisi", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not read \(route.split(separator: "?").first ?? "data"). \(error)"]) }
     }
 
-    func sync(provider: String, key: String) async throws {
-        let db = try open()
-        // Engine.Sync is independently synchronized. Reads and edits stay available during downloads.
-        try await Task.detached(priority: .utility) { try db.syncProvider(provider, key: key) }.value
+    func sync(provider: String, key: String) async -> String {
+        guard let request = try? open().newRefresh() else { return "failed" }
+        return await withTaskCancellationHandler {
+            await Task.detached(priority: .utility) { request.run(provider, key: key) }.value
+        } onCancel: {
+            request.cancel()
+        }
     }
 
     func export() throws -> URL {
@@ -62,15 +66,23 @@ enum Credentials {
     static var query: [String:Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Bundle.main.bundleIdentifier ?? "Kinisi", kSecAttrAccount as String:"Garmin"]
     }
-    static func load() -> Connection? {
+    static func load() -> Connection? { try? read() }
+
+    static func read() throws -> Connection? {
         var q = query
         q[kSecReturnData as String] = true
         var value: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess, let data = value as? Data else { return nil }
+        let result = SecItemCopyMatching(q as CFDictionary, &value)
+        if result == errSecItemNotFound { return nil }
+        guard result == errSecSuccess, let data = value as? Data else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(result))
+        }
         return Connection.decode(data)
     }
     @MainActor static func replace(_ connection: Connection) throws {
-        try write(connection.encoded())
+        var next = connection
+        next.identifier = UUID().uuidString
+        try write(next.encoded())
         session.invalidate()
     }
     @MainActor
@@ -78,7 +90,7 @@ enum Credentials {
         guard Connection.providers.contains(provider), key.rangeOfCharacter(from: .newlines) == nil else {
             throw NSError(domain:NSOSStatusErrorDomain, code:Int(errSecParam))
         }
-        try write(key.isEmpty ? nil : Data((provider + "\n" + key).utf8))
+        try write(key.isEmpty ? nil : Connection(provider: provider, key: key, identifier: UUID().uuidString).encoded())
         session.invalidate()
     }
     static func write(_ data: Data?) throws {
@@ -107,15 +119,15 @@ enum Credentials {
     @Published private(set) var suggestions: [Suggestion] = []
     @Published private(set) var plans: [Plan] = []
     @Published var error: String?
-    @Published var syncMessage = ""
-    @Published var syncing = false
+    let activitySync = ActivitySync()
+    var syncing: Bool { activitySync.running }
     @Published var ready = false
     @Published private(set) var startingWorkout = false
     @Published private(set) var sessions = WorkoutSessions(defaults: .standard) { RestTimer.shared.finish() }
     private var accepted: [Int64: Suggestion] = [:]
     private var checkedForResume = false
     private var generation = 0
-    private var lastAttempt = Date.distantPast
+    private let refreshID = Bundle.main.bundleIdentifier! + ".activities"
     func present(_ item: Sheet) { sheet = item }
 
     var activeWorkout: Workout? {
@@ -210,31 +222,60 @@ enum Credentials {
         } catch { self.error = error.localizedDescription }
     }
 
+    func saveCredential(_ key: String, provider: String) throws {
+        try Credentials.save(key, provider: provider)
+        updateSchedule()
+    }
+
+    func updateSchedule() {
+        activitySync.updateSchedule(readID: { try Credentials.read()?.id }) { date in
+            guard let date else {
+                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: refreshID)
+                return
+            }
+            let request = BGAppRefreshTaskRequest(identifier: refreshID)
+            request.earliestBeginDate = date
+            try? BGTaskScheduler.shared.submit(request)
+        }
+    }
+
+    func registerRefresh() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshID, using: .main) { task in
+            self.updateSchedule()
+            let delivery = RefreshDelivery {
+                await self.importActivities(force: false)
+            } completion: { success in
+                task.setTaskCompleted(success: success)
+            }
+            task.expirationHandler = { Task { @MainActor in delivery.expire() } }
+        }
+    }
+
     func refresh(force: Bool = true) async {
         await reload()
-        guard !syncing, ready, force || Date().timeIntervalSince(lastAttempt) > 300,
-              let connection = Credentials.load() else { return }
-        syncing = true
-        lastAttempt = Date()
-        let session = Credentials.session
-        let generation = session.generation
-        defer { syncing = false }
-        do {
-            let valid = try await session.valid(connection, save: { try Credentials.write($0.encoded()) }) { token in
-                let oauth = try OAuth()
-                return try await oauth.tokens(oauth.renew(token), previous: token)
-            }
-            guard session.generation == generation else { return }
-            try await db.sync(provider: valid.provider, key: valid.key)
-            guard session.generation == generation else { return }
-            syncMessage = "Synced " + Date().formatted(date:.abbreviated,time:.shortened)
-            await reload()
-        } catch {
-            guard session.generation == generation else { return }
-            let message = error.localizedDescription
-            let denied = message.contains("replace the access token")
-            syncMessage = connection.provider + " sync failed. " + (denied ? SignInError.revoked.rawValue : message)
+        if ready { _ = await importActivities(force: force) }
+    }
+
+    private func importActivities(force: Bool) async -> Bool {
+        guard let connection = Credentials.load() else { return false }
+        activitySync.connect(connection.id)
+        let success = await activitySync.run(force: force) { [db] in
+            let session = Credentials.session
+            let generation = session.generation
+            do {
+                let valid = try await session.valid(connection, save: { try Credentials.write($0.encoded()) }) { token in
+                    let oauth = try OAuth()
+                    return try await oauth.tokens(oauth.renew(token), previous: token)
+                }
+                guard !Task.isCancelled, generation == session.generation else { return "cancelled" }
+                return await db.sync(provider: valid.provider, key: valid.key)
+            } catch SignInError.revoked { return "credentials" }
+            catch is CancellationError { return "cancelled" }
+            catch is URLError { return "network" }
+            catch { return "failed" }
         }
+        if success && ready && !Task.isCancelled { await reload() }
+        return success
     }
 
     func save(_ workout: Workout, accepting suggestion: Suggestion? = nil) async throws -> Workout {

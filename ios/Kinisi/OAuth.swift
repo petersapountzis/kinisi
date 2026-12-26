@@ -6,6 +6,8 @@ struct Connection: Codable, Equatable {
     let key: String
     var refresh: String?
     var expires: Date?
+    var identifier: String?
+    var id: String { identifier ?? provider }
 
     static let providers = ["Garmin", "Fitbit"]
 
@@ -137,7 +139,8 @@ struct OAuth {
         if let pending { return try await pending.value }
         let start = generation
         let task = Task {
-            let next = try await refresh(token)
+            var next = try await refresh(token)
+            next.identifier = current.identifier
             guard generation == start else { throw CancellationError() }
             try save(next)
             return next

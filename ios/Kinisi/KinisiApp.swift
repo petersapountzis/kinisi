@@ -2,7 +2,13 @@ import SwiftUI
 
 @main
 struct KinisiApp: App {
-    @StateObject private var store = KinisiStore()
+    @StateObject private var store: KinisiStore
+
+    init() {
+        let store = KinisiStore()
+        store.registerRefresh()
+        _store = StateObject(wrappedValue: store)
+    }
     @Environment(\.scenePhase) private var phase
     @AppStorage("appearance") private var appearance = "system"
 
@@ -14,9 +20,13 @@ struct KinisiApp: App {
             Group {
                 if complete || resuming {
                     RootView()
-                        .task {
-                            await store.refresh(force: false)
-                            if store.ready && store.activeWorkout == nil { resuming = false }
+                        .onAppear { store.updateSchedule() }
+                        .onChange(of: phase, initial: true) { _, next in
+                            guard next == .active else { return }
+                            Task {
+                                await store.refresh(force: false)
+                                if store.ready && store.activeWorkout == nil { resuming = false }
+                            }
                         }
                 } else {
                     WelcomeView { complete = true }
@@ -27,9 +37,6 @@ struct KinisiApp: App {
                 .tint(.iris)
                 .onChange(of: phase, initial: true) { _, next in
                     RestTimer.shared.setActive(next == .active)
-                }
-                .onChange(of: phase) { _, next in
-                    if next == .active && store.ready { Task { await store.refresh(force: false) } }
                 }
         }
     }

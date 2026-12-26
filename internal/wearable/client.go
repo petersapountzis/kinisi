@@ -18,6 +18,10 @@ import (
 
 const endpoint = "https://health.googleapis.com/v4/users/me/dataTypes/exercise/dataPoints"
 
+var ErrCredentials = errors.New("replace the access token and check workout permissions")
+
+var ErrNetwork = errors.New("could not reach activity service")
+
 type page struct {
 	NextPageToken string
 	DataPoints    []struct {
@@ -56,13 +60,13 @@ func fetch(ctx context.Context, c *http.Client, endpoint, token string) ([]garmi
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := c.Do(req)
 		if err != nil {
-			return nil, errors.New("could not reach activity service")
+			return nil, ErrNetwork
 		}
 		var p page
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 		resp.Body.Close()
 		if resp.StatusCode == 401 || resp.StatusCode == 403 {
-			return nil, errors.New("replace the access token and check workout permissions")
+			return nil, ErrCredentials
 		}
 		if resp.StatusCode != 200 {
 			return nil, fmt.Errorf("activity service returned HTTP %d", resp.StatusCode)
