@@ -67,6 +67,8 @@ func TestSkipUnneededPlan(t *testing.T) {
 
 func TestReductionRequiresDirectRequest(t *testing.T) {
 	for _, prompt := range []string{
+		"Reduce hamstring sets tomorrow. Wait, let me decide.",
+		"Reduce hamstring sets tomorrow but scratch that",
 		"Don't reduce hamstring sets tomorrow",
 		"Please don’t reduce hamstring volume tomorrow",
 		"I was told to reduce hamstring sets tomorrow",
@@ -76,6 +78,19 @@ func TestReductionRequiresDirectRequest(t *testing.T) {
 		r := Request{Prompt: prompt, Date: "2027-01-05"}
 		if p := r.Screen(); r.Reduction() || p == nil || p.Action != Clarify {
 			t.Errorf("expected local clarification for %q", prompt)
+		}
+	}
+}
+
+func TestDiscomfortOverridesReassurance(t *testing.T) {
+	for _, prompt := range []string{
+		"Mild tightness. Mobility isn’t comfortable tomorrow.",
+		"Mobility tomorrow feels uncomfortable.",
+		"Plan mobility tomorrow. I am not pain-free.",
+	} {
+		r := Request{Prompt: prompt, Date: "2027-01-05"}
+		if p := r.Screen(); p == nil || p.Action != Clarify {
+			t.Errorf("expected clarification for %q", prompt)
 		}
 	}
 }

@@ -67,18 +67,29 @@ var conflictingSession = regexp.MustCompile(`(?i)\b(upper|push|pull|cardio|run|r
 // Only attach private session data for a direct request. A conflicting
 // instruction anywhere outside a quoted title vetoes the edit.
 var directive = regexp.MustCompile(`(?i)(^|[.!?,;])\s*((today|tomorrow)\s+)?((can|could|would) you\s+)?(please\s+)?$`)
+
+// Only date and session qualifiers may follow the edit. Unknown follow-up
+// instructions need clarification before Select can disclose a session.
+var editSuffix = regexp.MustCompile(`(?i)^([[:space:].!?,;]|['’]s\b|\b(on|for|in|my|the|please)\b)*$`)
+
 var conflict = regexp.MustCompile(`(?i)\b(no|not|never|without|avoid|keep|leave|unchanged|instead|new|create|mobility|cancel|cannot|(do|does|did|should|would|could|ca|wo|must|is|are)n['’]?t)\b`)
 
 func (r Request) Reduction() bool {
 	prompt := quotedTitle.ReplaceAllString(r.Prompt, " ")
 	match := reduction.FindStringIndex(prompt)
-	return match != nil && directive.MatchString(prompt[:match[0]]) &&
+	if match == nil {
+		return false
+	}
+	suffix := days.ReplaceAllString(prompt[match[1]:], " ")
+	suffix = lowerSession.ReplaceAllString(suffix, " ")
+	return editSuffix.MatchString(suffix) && directive.MatchString(prompt[:match[0]]) &&
 		hamstringWork.MatchString(prompt[match[0]:match[1]]) && !conflict.MatchString(prompt) &&
 		!conflictingSession.MatchString(lowerSession.ReplaceAllString(prompt, " "))
 }
 
 var symptoms = regexp.MustCompile(`(?i)\b(tight\w*|rehab\w*|pain\w*|injur\w*|sore\w*)\b`)
 var comfortable = regexp.MustCompile(`(?i)\b(mild|comfortable|pain.free)\b`)
+var discomfort = regexp.MustCompile(`(?i)\b(uncomfortable|discomfort|hurts?|painful|(not|never|no longer|(is|are|was|were|do|does|did|ca)n['’]?t)(\s+\w+){0,3}\s+(comfortable|mild|pain[ -]free))\b`)
 var concern = regexp.MustCompile(`(?i)\b(numb\w*|weak\w*|tingling|bladder|bowel|incontinence|fever|trauma|fall|severe|sharp|radiat\w*|shooting|worsening)\b`)
 
 func (r Request) Screen() *Proposal {
@@ -92,7 +103,7 @@ func (r Request) Screen() *Proposal {
 		p = Notice(Clarify, "Please request one action for "+r.Date+", either a new mobility session or a reduction in planned hamstring work.")
 	case r.Reduction() && r.Original == nil:
 		p = Notice(Clarify, "Specify one planned lower session by quoting its exact title on "+r.Date+" with at least two sets of a catalog hamstring exercise.")
-	case !r.Reduction() && (!strings.Contains(strings.ToLower(r.Prompt), "mobility") || symptoms.MatchString(r.Prompt) && !comfortable.MatchString(r.Prompt)):
+	case !r.Reduction() && (!strings.Contains(strings.ToLower(r.Prompt), "mobility") || discomfort.MatchString(r.Prompt) || symptoms.MatchString(r.Prompt) && !comfortable.MatchString(r.Prompt)):
 		p = Notice(Clarify, "For "+r.Date+", is this mild tightness only? If comfortable, request gentle mobility and describe any other symptoms. This planner cannot provide treatment.")
 	default:
 		return nil
