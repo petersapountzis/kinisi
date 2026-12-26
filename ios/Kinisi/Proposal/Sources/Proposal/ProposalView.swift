@@ -70,6 +70,10 @@ struct ProposalView: View {
                 ForEach(proposal.changes(from: review.original), id: \.id) { change in
                     VStack(alignment: .leading, spacing: 8) {
                         Text(change.id.replacingOccurrences(of: "_", with: " ").capitalized).font(.headline)
+                        if let old = change.oldPosition, let new = change.newPosition, old != new {
+                            Text("Position \(old) → \(new)")
+                                .accessibilityLabel("Moved from position \(old) to \(new)")
+                        }
                         if proposal.action == .update { sets("Before", change.before) }
                         sets(proposal.action == .update ? "After" : "Sets", change.after)
                     }

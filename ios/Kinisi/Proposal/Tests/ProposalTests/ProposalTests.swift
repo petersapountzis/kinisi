@@ -26,6 +26,25 @@ private func decode(_ json: String) throws -> WorkoutProposal {
     #expect(try JSONDecoder().decode(WorkoutProposal.self, from: encoded) == create)
 }
 
+@Test(arguments: [Example.original, Example.lower])
+func reorderedSession(_ json: String) throws {
+    let original = try decode(Example.original)
+    var fixture = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+    let exercises = try #require(fixture["exercises"] as? [[String: Any]])
+    fixture["exercises"] = Array(exercises.reversed())
+    let data = try JSONSerialization.data(withJSONObject: fixture)
+    let edit = try JSONDecoder().decode(WorkoutProposal.self, from: data)
+
+    #expect(edit.canConfirm(original: original))
+    let changes = edit.changes(from: original)
+    #expect(changes.map(\.id) == ["leg_curl", "squat"])
+    #expect(changes.map(\.oldPosition) == [2, 1])
+    #expect(changes.map(\.newPosition) == [1, 2])
+    #expect(changes.first?.before.count == 3)
+    #expect(changes.first?.after.count == (json == Example.lower ? 2 : 3))
+    #expect(changes.last?.before == changes.last?.after)
+}
+
 @Test func validation() throws {
     for (key, replacement) in [
         ("2027-01-05", "2027-02-29"), ("2027-01-05", "2027-1-05"),

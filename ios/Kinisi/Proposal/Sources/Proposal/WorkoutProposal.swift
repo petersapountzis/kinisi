@@ -87,6 +87,8 @@ struct WorkoutProposal: Codable, Equatable {
         let id: String
         let before: [Prescription]
         let after: [Prescription]
+        let oldPosition: Int?
+        let newPosition: Int?
     }
 
     func changes(from original: WorkoutProposal?) -> [Change] {
@@ -94,9 +96,13 @@ struct WorkoutProposal: Codable, Equatable {
         let proposedIDs = exercises.map(\.id)
         let ids = proposedIDs + old.map(\.id).filter { !proposedIDs.contains($0) }
         return ids.compactMap { id in
-            let before = old.first { $0.id == id }?.sets ?? []
-            let after = exercises.first { $0.id == id }?.sets ?? []
-            return before == after ? nil : Change(id: id, before: before, after: after)
+            let oldIndex = old.firstIndex { $0.id == id }
+            let newIndex = exercises.firstIndex { $0.id == id }
+            let before = oldIndex.map { old[$0].sets } ?? []
+            let after = newIndex.map { exercises[$0].sets } ?? []
+            guard oldIndex != newIndex || before != after else { return nil }
+            return Change(id: id, before: before, after: after,
+                          oldPosition: oldIndex.map { $0 + 1 }, newPosition: newIndex.map { $0 + 1 })
         }
     }
 
