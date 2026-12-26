@@ -92,6 +92,7 @@ func TestResponseErrors(t *testing.T) {
 		{"missing text", 200, `{"status":"completed","output":[]}`, InvalidOutput},
 		{"prose", 200, message("private {}"), InvalidOutput},
 		{"malformed", 200, message("{"), InvalidOutput},
+		{"nonbreaking space", 200, message("\u00a0{}"), InvalidOutput},
 		{"null", 200, message("null"), InvalidOutput},
 		{"multiple", 200, strings.Replace(message("{}"), `"content":[`, `"content":[{"type":"output_text","text":"{}"},`, 1), InvalidOutput},
 		{"oversized", 200, message("{}") + strings.Repeat(" ", maxResponse), InvalidOutput},

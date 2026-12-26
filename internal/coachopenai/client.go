@@ -122,8 +122,7 @@ func requestError(ctx context.Context, err error) error {
 }
 
 func isObject(b []byte) bool {
-	b = bytes.TrimSpace(b)
-	return len(b) > 0 && b[0] == '{' && utf8.Valid(b) && json.Valid(b)
+	return utf8.Valid(b) && json.Valid(b) && bytes.HasPrefix(bytes.TrimSpace(b), []byte("{"))
 }
 
 func decode(body []byte) (json.RawMessage, error) {
