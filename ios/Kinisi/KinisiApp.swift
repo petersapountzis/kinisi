@@ -25,6 +25,9 @@ struct KinisiApp: App {
                 .environmentObject(store)
                 .preferredColorScheme(appearance == "system" ? nil : (appearance == "dark" ? .dark : .light))
                 .tint(.iris)
+                .onChange(of: phase, initial: true) { _, next in
+                    RestTimer.shared.setActive(next == .active)
+                }
                 .onChange(of: phase) { _, next in
                     if next == .active && store.ready { Task { await store.refresh(force: false) } }
                 }

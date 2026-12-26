@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) var dismiss
     @AppStorage("appearance") var appearance = "system"
     @AppStorage("restSeconds") private var restSeconds = 90
+    @ObservedObject private var timer = RestTimer.shared
     @State private var backup: URL?
     @State private var exporting = false
     @State private var error = ""
@@ -29,7 +30,15 @@ struct SettingsView: View {
                             Text(String(format: "%d:%02d", seconds / 60, seconds % 60)).tag(seconds)
                         }
                     }.onChange(of: restSeconds) { _, value in
-                        if value == 0 { RestTimer.shared.stop() }
+                        if value == 0 { timer.stop() }
+                    }
+                    Toggle("Notify when rest ends", isOn: Binding(
+                        get: { timer.alertsEnabled },
+                        set: { enabled in Task { await timer.setAlerts(enabled) } }
+                    ))
+                    .disabled(timer.requesting || restSeconds == 0)
+                    if timer.permissionDenied {
+                        Link("Allow notifications in Settings", destination: URL(string: UIApplication.openNotificationSettingsURLString)!)
                     }
                 }
                 ActivityConnection()

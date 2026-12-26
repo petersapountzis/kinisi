@@ -43,6 +43,13 @@ open ios/Kinisi.xcodeproj
 
 The script installs `gomobile` and `gobind` and builds `ios/Mobile.xcframework`. Run the app in Xcode on an iPhone or Apple Silicon simulator (iOS 17+). Rebuild the framework after changing Go code.
 
+### Check rest alerts on a locked iPhone
+
+1. In Profile, set rest to 30 seconds, enable **Notify when rest ends** and allow notifications. Check that Lock Screen alerts and sounds are enabled for Kinisi and Focus is off.
+2. Start a test workout with four sets. Complete one set, tap **+30s** and lock the phone. Expect one “Rest complete” alert at 60 seconds and none at 30.
+3. Repeat, completing another set 10 seconds into rest. Lock the phone and verify only the new deadline alerts. Repeat with Skip, Finish, Save & close, and rest turned off. Each should cancel the alert.
+4. Keep Kinisi open through a countdown. Expect one haptic and no banner or sound. Relaunch after expiry and check that no alert repeats. With notification permission denied, verify the countdown and Skip still work.
+
 ## Local web development
 
 The web app uses the same Go packages with a separate SQLite database (`kinisi.db`). The frontend uses React, Vite and plain JavaScript.
