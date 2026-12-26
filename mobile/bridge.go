@@ -75,6 +75,15 @@ func (e *Engine) Sync(key string) error {
 }
 
 func (e *Engine) SyncProvider(provider, key string) error {
+	return e.syncProvider(context.Background(), provider, key)
+}
+
+func (e *Engine) syncProvider(parent context.Context, provider, key string) error {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.db == nil {
@@ -84,8 +93,7 @@ func (e *Engine) SyncProvider(provider, key string) error {
 		return garmin.ErrSyncInProgress
 	}
 	defer e.syncing.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
+
 	if provider != "Garmin" {
 		activities, err := wearable.Fetch(ctx, provider, key)
 		if err != nil {
