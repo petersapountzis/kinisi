@@ -127,6 +127,16 @@ struct WorkoutSessions {
         workouts.first { activeID > 0 && $0.id == activeID && canResume($0) }
     }
 
+    func restoreEditor(in workouts: [Workout]) -> Workout? {
+        guard defaults.bool(forKey: "editorOpen") else { return nil }
+        guard let workout = active(in: workouts) else {
+            defaults.set(false, forKey: "editorOpen")
+            finishRest()
+            return nil
+        }
+        return workout
+    }
+
     func spotlight(today: [Workout]) -> Workout? {
         active(in: today) ?? today.first(where: canResume)
     }

@@ -1,4 +1,4 @@
-// swiftc ios/Kinisi/RestTimer.swift ios/Tests/RestTimerTests.swift -o /tmp/rest-tests && /tmp/rest-tests
+// swiftc ios/Kinisi/{Models,WeeklyPlan,RestTimer}.swift ios/Tests/RestTimerTests.swift -o /tmp/rest-tests && /tmp/rest-tests
 import Foundation
 
 @MainActor
@@ -42,6 +42,22 @@ struct RestTimerTests {
         alerts.pending = nil
         timer = launch()
         precondition(alerts.pending == now.addingTimeInterval(90) && alerts.prompts == 2)
+        defaults.set(1, forKey: "activeWorkoutID")
+        let sessions = WorkoutSessions(defaults: defaults) { timer.finish() }
+        var lift = Workout(id: 1, date: Day.key(), title: "Upper", sets: [LiftSet(exercise: "Bench")])
+        precondition(sessions.restoreEditor(in: [lift]) == lift)
+        precondition(alerts.pending == now.addingTimeInterval(90))
+
+        // Relaunch after midnight with time remaining on yesterday's rest.
+        lift.date = Day.key(Calendar.current.date(byAdding: .day, value: -1, to: Date())!)
+        timer = launch()
+        precondition(alerts.pending != nil)
+        precondition(sessions.restoreEditor(in: [lift]) == nil)
+        precondition(timer.deadline == nil && alerts.pending == nil)
+        precondition(defaults.object(forKey: "restEnd") == nil && !defaults.bool(forKey: "editorOpen"))
+
+        defaults.set(true, forKey: "editorOpen")
+        timer.start()
         await timer.setAlerts(false)
         precondition(alerts.pending == nil && timer.deadline != nil)
         await timer.setAlerts(true)

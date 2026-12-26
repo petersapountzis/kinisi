@@ -199,7 +199,7 @@ enum Credentials {
             error = nil
             if !checkedForResume {
                 checkedForResume = true
-                if sheet == nil, UserDefaults.standard.bool(forKey: "editorOpen"), let activeWorkout {
+                if let activeWorkout = sessions.restoreEditor(in: workouts), sheet == nil {
                     present(.workout(activeWorkout))
                 }
             }
