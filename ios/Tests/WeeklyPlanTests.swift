@@ -3,7 +3,41 @@ import Foundation
 
 @main
 struct WeeklyPlanTests {
+    static func testSessionMoves() {
+        let friday = "2026-12-25", sunday = "2026-12-27"
+        var run = Plan(id: 7, date: friday, title: "4 mi run", kind: "run", notes: "Easy")
+        var lift = Workout(id: 7, date: friday, title: "Upper", sets: [LiftSet(exercise: "Bench", reps: 8)])
+        let drag = ScheduledSession(run)!
+        let liftDrag = ScheduledSession(lift)!
+        func move(_ item: ScheduledSession, to day: String = "2026-12-27") -> (path: String, body: any Encodable)? {
+            item.moved(to: day, plans: [run], workouts: [lift])
+        }
+        precondition(move(drag, to: friday) == nil)
+        run.notes = "Updated during drag"
+        let moved = move(drag)!
+        run.date = sunday
+        precondition(moved.path == "plans/7" && moved.body as? Plan == run)
+        precondition(move(drag, to: "2026-12-28") == nil)
+        run.date = friday
+        for status in ["completed", "skipped"] {
+            run.status = status
+            precondition(ScheduledSession(run) == nil && move(drag) == nil)
+        }
+        precondition(ScheduledSession(lift, activeID: lift.id) == nil)
+        precondition(liftDrag.moved(to: sunday, plans: [], workouts: [lift], activeID: lift.id) == nil)
+        let movedLift = move(liftDrag)!
+        lift.date = sunday
+        precondition(movedLift.path == "workouts/7" && movedLift.body as? Workout == lift)
+        lift.date = friday
+        lift.garminActivityId = 3
+        precondition(move(liftDrag) == nil)
+        lift.garminActivityId = nil
+        lift.sets[0].completed = true
+        precondition(move(liftDrag) == nil)
+    }
+
     static func main() {
+        testSessionMoves()
         func activity(_ date: String, _ miles: Double, _ kind: String = "running") -> Activity {
             Activity(activityId: 12, activityName: "", startTimeLocal: date, notes: "",
                      activityType: ActivityType(typeKey: kind), distance: miles * 1609.344)

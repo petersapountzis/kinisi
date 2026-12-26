@@ -146,7 +146,7 @@ private struct LogForm: View {
                 if let plan = Binding($plan) {
                     TextField("Session title",text:plan.title)
                     if plan.wrappedValue.kind == "run" {
-                        Text("Include distance in the title, e.g. 5 mi run. Planned miles reserve part of your goal until Garmin syncs.")
+                        Text("Include distance in the title, e.g. 5 mi run. Planned miles reserve part of your goal until activities sync.")
                             .font(.caption).foregroundStyle(Color.muted)
                     }
                     dayPicker(plan.date)
@@ -173,6 +173,9 @@ private struct LogForm: View {
                         if let hr = a.maxHR { LabeledContent("Peak heart rate",value:"\(Int(hr)) bpm") }
                         if let h = a.elevationGain { LabeledContent("Elevation gain",value:"\(Int(h*3.28084)) ft") }
                     }
+                    if a.supportsRunRoute {
+                        Section { RunRoute(activityID: a.id).id(a.id) }
+                    }
                     if let estimate = WeeklyPlan.runEstimate(for: a, history: store.activities) {
                         Section("Run estimate") {
                             Label(estimate.label, systemImage: "figure.run").foregroundStyle(Color.gold)
@@ -184,7 +187,7 @@ private struct LogForm: View {
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
                 if id != 0 { Button("Delete",role:.destructive) { confirm = true } }
             }
-            .navigationTitle(plan != nil ? "Session plan" : "Garmin activity")
+            .navigationTitle(plan != nil ? "Session plan" : "Imported activity")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("Cancel") { dismiss() } }
@@ -215,8 +218,52 @@ private struct LogForm: View {
 }
 
 private struct SessionRecap: View {
-    var workoutID: Int64? = nil
-    var activityID: Int64? = nil
+    private enum Entry: Hashable {
+        case lift(Int64), imported(Int64)
+    }
+    @State private var selected: Entry
+
+    init(workoutID: Int64) { _selected = State(initialValue: .lift(workoutID)) }
+    init(activityID: Int64) { _selected = State(initialValue: .imported(activityID)) }
+
+    private var workoutID: Int64? {
+        if case .lift(let id) = selected { return id }
+        return nil
+    }
+    private var activityID: Int64? {
+        if case .imported(let id) = selected { return id }
+        return nil
+    }
+
+    private var history: [Entry] {
+        let today = Day.key()
+        let lifts = store.workouts.filter { $0.date < today }
+        let linked = Set(lifts.compactMap(\.garminActivityId))
+        var items = lifts.map { ($0.date, Entry.lift($0.id)) }
+        for a in store.activities where a.localDay < today && (!linked.contains(a.id) || selected == .imported(a.id)) {
+            items.append((a.startTimeLocal, .imported(a.id)))
+        }
+        return items.sorted { $0.0 < $1.0 }.map { $0.1 }
+    }
+
+    @ViewBuilder private var browser: some View {
+        let entries = history
+        if entries.count > 1, let i = entries.firstIndex(of: selected) {
+            HStack {
+                Button { selected = entries[i - 1] } label: {
+                    Label("Older", systemImage: "arrow.left").frame(minHeight: 44)
+                }.disabled(i == 0).opacity(i == 0 ? 0.35 : 1)
+                Spacer()
+                Text("\(i + 1) / \(entries.count)").font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Color.muted)
+                Spacer()
+                Button { selected = entries[i + 1] } label: {
+                    HStack { Text("Newer"); Image(systemName: "arrow.right") }.frame(minHeight: 44)
+                }.disabled(i + 1 == entries.count).opacity(i + 1 == entries.count ? 0.35 : 1)
+            }.font(.subheadline.bold()).padding(.horizontal, 20).padding(.vertical, 4)
+                .background(Color.paper).overlay(alignment: .top) { Divider() }
+        }
+    }
     @EnvironmentObject private var store: KinisiStore
     @Environment(\.dismiss) private var dismiss
     @State private var editing = false
@@ -243,7 +290,8 @@ private struct SessionRecap: View {
             Label(Day.formatter.date(from: day)?.formatted(.dateTime.weekday(.wide).month().day().year()) ?? day,
                   systemImage: running ? "figure.run" : "dumbbell.fill")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(running ? Color.gold : Color.iris)
-            Text(title).font(.largeTitle.bold()).tracking(-1)
+            Text(title).font(.system(.largeTitle, design: .serif, weight: .bold)).italic().tracking(-1)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -254,11 +302,31 @@ private struct SessionRecap: View {
             if !names.contains(name) { names.append(name) }
         }
         return VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                metric("Lb lifted", Int(done.reduce(0) { $0 + $1.volumePounds }.rounded()).formatted())
-                metric("Sets done", done.count == lift.sets.count ? "\(done.count)" : "\(done.count)/\(lift.sets.count)")
-                metric("Reps", done.reduce(0) { $0 + ($1.reps ?? 0) }.formatted())
-            }.padding(18).background(Color.iris.opacity(0.11), in: RoundedRectangle(cornerRadius: 20))
+            VStack(alignment: .leading, spacing: 16) {
+                if !done.isEmpty {
+                    HStack {
+                        Text("REPS PER SET").font(.caption2.bold()).tracking(1.6)
+                        Spacer()
+                        Text("Peak  \(done.compactMap(\.reps).max() ?? 0)").font(.caption.monospacedDigit())
+                    }.foregroundStyle(Color.iris)
+                    let peak = max(1, done.compactMap(\.reps).max() ?? 0)
+                    HStack(alignment: .bottom, spacing: min(3, 100 / CGFloat(done.count))) {
+                        ForEach(done.indices, id: \.self) { i in
+                            let ratio = CGFloat(done[i].reps ?? 0) / CGFloat(peak)
+                            Capsule().fill(Color.iris.opacity(0.35 + 0.65 * ratio))
+                                .frame(maxWidth: 24).frame(height: max(3, 70 * ratio))
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Reps per set")
+                        .accessibilityValue(done.compactMap(\.reps).map(String.init).joined(separator: ", "))
+                }
+                HStack {
+                    metric("Lb lifted", Int(done.reduce(0) { $0 + $1.volumePounds }.rounded()).formatted())
+                    metric("Sets done", done.count == lift.sets.count ? "\(done.count)" : "\(done.count)/\(lift.sets.count)")
+                    metric("Reps", done.reduce(0) { $0 + ($1.reps ?? 0) }.formatted())
+                }
+            }.padding(18).background(Color.sessionGlow, in: RoundedRectangle(cornerRadius: 24))
             if let linked = activity { garmin(linked) }
             if !names.isEmpty {
                 Text("Exercises").font(.title3.bold())
@@ -275,6 +343,7 @@ private struct SessionRecap: View {
 
     private func garmin(_ a: Activity) -> some View {
         VStack(alignment: .leading, spacing: 14) {
+            if a.supportsRunRoute { RunRoute(activityID: a.id).id(a.id) }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), alignment: .leading, spacing: 14) {
                 if let seconds = a.duration, seconds > 0 {
                     metric("Time", Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond)))
@@ -288,7 +357,7 @@ private struct SessionRecap: View {
                 if let hr = a.averageHR { metric("Avg bpm", String(Int(hr.rounded()))) }
                 if let peak = a.maxHR { metric("Peak bpm", String(Int(peak.rounded()))) }
                 if let gain = a.elevationGain, gain > 0 { metric("Gain (ft)", Int((gain * 3.28084).rounded()).formatted()) }
-            }
+            }.padding(16).background(Color.sessionGlow, in: RoundedRectangle(cornerRadius: 22))
             if let estimate = WeeklyPlan.runEstimate(for: a, history: store.activities) {
                 DisclosureGroup(estimate.label) {
                     Text(estimate.reason).font(.subheadline).foregroundStyle(Color.muted)
@@ -311,6 +380,9 @@ private struct SessionRecap: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
             }
+            .id(selected)
+            .safeAreaInset(edge: .bottom, spacing: 0) { browser }
+            .sensoryFeedback(.selection, trigger: selected)
             .foregroundStyle(Color.ink).background(Color.paper)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

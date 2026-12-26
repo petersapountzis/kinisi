@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // The bundled Body Muscles drawing only uses move, line, cubic and close commands.
 // Parse once in model coordinates so painting, hover and taps share one path.
@@ -490,6 +491,41 @@ private struct SessionSpotlight: View {
     }
 }
 
+extension ScheduledSession: Transferable {
+    // Dynamic, process-local type. No document or file association is needed.
+    private static let sessionType = UTType(tag: "application/vnd.kinisi.session",
+                                           tagClass: .mimeType, conformingTo: .data)!
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: sessionType)
+            .visibility(.ownProcess)
+    }
+}
+
+private struct SessionDestination: ViewModifier {
+    @EnvironmentObject private var store: KinisiStore
+    let day: String
+    let didMove: () -> Void
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .background(Color.iris.opacity(targeted ? 0.15 : 0), in: RoundedRectangle(cornerRadius: 12))
+            .dropDestination(for: ScheduledSession.self) { items, _ in
+                guard items.count == 1, let update = items.first?.moved(
+                    to: day, plans: store.plans, workouts: store.workouts, activeID: store.activeWorkout?.id
+                ) else { return false }
+                Task {
+                    do {
+                        try await store.write("PUT", update.path, update.body)
+                        didMove()
+                    } catch { store.error = error.localizedDescription }
+                }
+                return true
+            } isTargeted: { targeted = $0 }
+    }
+}
+
 struct Dashboard: View {
     @State private var mode = DashboardMode.week
     @EnvironmentObject private var store: KinisiStore
@@ -641,13 +677,48 @@ struct Dashboard: View {
                     .accessibilityLabel(day.date.formatted(.dateTime.weekday(.wide).month().day()))
                     .accessibilityValue(day.total > 0 ? "\(Int((day.total/60).rounded())) minutes" : "No time logged")
                     .accessibilityAddTraits(selection == day.id ? .isSelected : [])
+                    .modifier(SessionDestination(day: day.id) {
+                        if selection != nil { selection = day.id }
+                    })
                 }
             }
         }
     }
 
-    private func session(_ name: String, detail: String, color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    @ViewBuilder
+    private func routes(_ days: [TrainingDay]) -> some View {
+        let runs = days.flatMap(\.activities).filter(\.supportsRunRoute)
+        if !runs.isEmpty {
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 10) {
+                    ForEach(runs) { run in
+                        Button { store.present(.activity(run)) } label: {
+                            HStack(spacing: 10) {
+                                RunRoute(activityID: run.id, miniature: true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    if let day = Day.formatter.date(from: run.localDay) {
+                                        Text(day, format: .dateTime.weekday(.abbreviated).day())
+                                            .font(.caption.bold()).foregroundStyle(Color.muted)
+                                    }
+                                    Text(run.miles.formatted(.number.precision(.fractionLength(2))) + " mi")
+                                        .font(.headline.monospacedDigit()).foregroundStyle(Color.ink)
+                                }
+                                Image(systemName: "arrow.up.right").font(.caption.bold()).foregroundStyle(Color.iris)
+                            }.padding(6).padding(.trailing, 8)
+                                .background(Color.panel, in: RoundedRectangle(cornerRadius: 20))
+                        }
+                        .buttonStyle(SessionButtonStyle())
+                        .accessibilityHint("Open " + run.activityName)
+                    }
+                }
+            }.scrollIndicators(.hidden)
+        }
+    }
+
+    @ViewBuilder
+    private func session(_ name: String, detail: String, color: Color, drag: ScheduledSession? = nil,
+                         action: @escaping () -> Void) -> some View {
+        let row = Button(action: action) {
             HStack(spacing: 12) {
                 Capsule().fill(color).frame(width: 3)
                 VStack(alignment: .leading, spacing: 4) {
@@ -655,9 +726,16 @@ struct Dashboard: View {
                     if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(Color.muted) }
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Color.muted)
+                Image(systemName: drag == nil ? "chevron.right" : "line.3.horizontal")
+                    .font(.caption).foregroundStyle(Color.muted).accessibilityHidden(true)
             }.frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(SessionButtonStyle())
+        if let drag {
+            row.draggable(drag) {
+                Text(name).font(.headline).padding().background(Color.panel, in: Capsule())
+            }
+            .accessibilityHint("Tap to edit or drag to another day.")
+        } else { row }
     }
 
     private func dayRow(_ day: TrainingDay, linked: Set<Int64>, week: WeeklyPlan) -> some View {
@@ -703,16 +781,18 @@ struct Dashboard: View {
                     }.buttonStyle(SessionButtonStyle())
                 }
                 ForEach(day.plans) { plan in
-                    session(plan.title, detail: "Plan · " + plan.status.capitalized, color: .muted) {
+                    session(plan.title, detail: "Plan · " + plan.status.capitalized, color: .muted, drag: ScheduledSession(plan)) {
                         store.present(.plan(plan))
                     }
                 }
                 ForEach(day.workouts) { lift in
                     let progress = "\(lift.sets.filter(\.completed).count)/\(lift.sets.count) sets"
-                    session(lift.title, detail: progress, color: .iris) { store.present(.workout(lift)) }
+                    session(lift.title, detail: progress, color: .iris, drag: ScheduledSession(lift, activeID: store.activeWorkout?.id)) {
+                        store.present(.workout(lift))
+                    }
                     if let activity = day.activities.first(where: { $0.activityId == lift.garminActivityId }) {
                         Button { store.present(.activity(activity)) } label: {
-                            Text("Garmin · " + activity.detail).font(.caption).foregroundStyle(Color.muted)
+                            Text("Imported · " + activity.detail).font(.caption).foregroundStyle(Color.muted)
                                 .frame(minHeight: 44, alignment: .leading)
                         }
                     }
@@ -738,9 +818,13 @@ struct Dashboard: View {
                               plans: store.plans, forecast: store.suggestions, mileGoal: mileGoal,
                               runGoal: runGoal, liftGoal: liftGoal)
         let days = period(week)
+        let canMove = days.contains { day in
+            day.plans.contains { ScheduledSession($0) != nil } ||
+                day.workouts.contains { ScheduledSession($0, activeID: store.activeWorkout?.id) != nil }
+        }
         let filtered = days.filter { day in
             if let selection { return day.id == selection }
-            return mode == .forecast || !day.empty
+            return mode == .forecast || canMove || !day.empty
         }
         let today = days.first { $0.id == Day.key() }
         let route = week.routes.keys.min().flatMap { week.routes[$0] }
@@ -767,7 +851,10 @@ struct Dashboard: View {
                         goalPanel(week, days: days)
                     }
                     if mode != .forecast {
-                        if mode == .week { chart(days) }
+                        if mode == .week {
+                            chart(days)
+                            routes(filtered)
+                        }
                         if mode == .month || offset != 0 {
                             totals(TrainingSummary(days: days))
                         }
@@ -784,6 +871,7 @@ struct Dashboard: View {
                     if filtered.isEmpty { Text("No sessions logged.").foregroundStyle(Color.muted) }
                     ForEach(filtered) { day in
                         dayRow(day, linked: linked, week: week)
+                            .modifier(SessionDestination(day: day.id) {})
                         Divider()
                     }
                     if mode == .month {

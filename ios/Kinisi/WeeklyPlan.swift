@@ -360,3 +360,35 @@ struct WeeklyPlan {
         }
     }
 }
+
+// A drag carries only a reference. Resolve it against current records on drop
+// so a refresh during the gesture can't restore stale notes, status or sets.
+enum ScheduledSession: Codable, Equatable {
+    case plan(Int64, String)
+    case lift(Int64, String)
+
+    init?(_ plan: Plan) {
+        guard plan.id > 0, plan.status == "planned" else { return nil }
+        self = .plan(plan.id, plan.date)
+    }
+
+    init?(_ lift: Workout, activeID: Int64? = nil) {
+        guard lift.id > 0, lift.id != activeID, lift.garminActivityId == nil, !lift.sets.contains(where: \.completed) else { return nil }
+        self = .lift(lift.id, lift.date)
+    }
+
+    func moved(to date: String, plans: [Plan], workouts: [Workout], activeID: Int64? = nil) -> (path: String, body: any Encodable)? {
+        switch self {
+        case .plan(let id, let source):
+            guard date != source, var plan = plans.first(where: { $0.id == id }),
+                  ScheduledSession(plan) == self else { return nil }
+            plan.date = date
+            return ("plans/\(id)", plan)
+        case .lift(let id, let source):
+            guard date != source, var lift = workouts.first(where: { $0.id == id }),
+                  ScheduledSession(lift, activeID: activeID) == self else { return nil }
+            lift.date = date
+            return ("workouts/\(id)", lift)
+        }
+    }
+}
