@@ -7,6 +7,28 @@ struct WorkoutSetTests {
         let first = LiftSet(exercise: "Bench", reps: 10, weight: 100, completed: true, rir: 3)
         let last = LiftSet(exercise: "Bench", reps: 8, weight: 110, completed: true, rir: 1)
         let blank = LiftSet(exercise: "Bench")
+        let hold = LiftSet(exercise: "Hold", unit: "kg", completed: true, durationSeconds: 45)
+        let source = Workout(id: 19, date: "2026-12-01", title: "Upper A", garminActivityId: 7,
+                             sets: [first, last, hold], notes: "Slow", sourcePlanId: 3)
+        var routine = Routine(source)
+        routine.id = 8
+        let targets = [LiftSet(exercise: "Bench", reps: 10, weight: 100),
+                       LiftSet(exercise: "Bench", reps: 8, weight: 110),
+                       LiftSet(exercise: "Hold", unit: "kg", durationSeconds: 45)]
+        let today = routine.workoutToday()
+        var week = routine.plan(on: "2026-12-08")
+        let nextWeek = routine.plan(on: "2026-12-15")
+        let copy = routine.duplicate()
+        precondition(copy.id == 0 && copy.title == "Upper A copy" && copy.sets == targets)
+        precondition(week.id == 0 && week.status == "planned" && week.kind == "strength")
+        precondition(week.date == "2026-12-08" && week.notes == "Slow")
+        let roundTrip = try JSONDecoder().decode(Routine.self, from: JSONEncoder().encode(routine))
+        precondition(roundTrip.sets == targets && roundTrip.id == 8)
+        routine.sets.removeAll()
+        week.sets[0].weight = 50
+        precondition(nextWeek.sets == targets && nextWeek.date == "2026-12-15")
+        precondition(today == Workout(date: Day.key(), title: "Upper A", sets: targets, notes: "Slow"))
+        precondition(source.sets[0].completed && source.sets[0].rir == 3)
         var move = DraftMove.make([first, last, blank], suggestion: nil)[0]
         move.applyTargets(move.lastEntered)
         precondition(move.sets == [first, last, LiftSet(exercise: "Bench", reps: 8, weight: 110)])

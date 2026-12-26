@@ -498,6 +498,9 @@ struct WorkoutEditor: View {
             TextField("Workout name", text: $draft.workout.title)
                 .font(.title2.bold()).textInputAutocapitalization(.words).frame(minHeight: 44)
             DatePicker("Date", selection: dateBinding, displayedComponents: .date)
+            if draft.total > 0 {
+                SaveRoutineButton(workout: draft.payload).disabled(draft.issue != nil)
+            }
             if let notes = draft.workout.notes, !notes.isEmpty {
                 Text(notes).frame(maxWidth: .infinity, alignment: .leading)
                     .font(.subheadline).foregroundStyle(Color.muted)
@@ -1164,6 +1167,78 @@ private struct StartPlanButton: View {
 
 // Reuse the logger's draft and set controls without autosaving a workout or
 // exposing completion controls before the athlete starts.
+private struct SaveRoutineButton: View {
+    let workout: Workout
+    @State private var copy: Routine?
+
+    var body: some View {
+        Button("Save as routine", systemImage: "bookmark") { copy = Routine(workout) }
+            .sheet(item: $copy) { PlanEditor(routine: $0) }
+    }
+}
+
+struct RoutineLibrary: View {
+    @EnvironmentObject private var store: KinisiStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing: Routine?
+    @State private var starting = false
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Button("New routine", systemImage: "plus.circle.fill") {
+                    editing = Routine(Workout(date: Day.key(), title: ""))
+                }
+                if store.routines.isEmpty {
+                    ContentUnavailableView("No saved routines", systemImage: "dumbbell")
+                }
+                ForEach(store.routines) { routine in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(routine.title).font(.headline)
+                        Text(routine.sets.map(\.exercise).reduce(into: [String]()) {
+                            if $0.last != $1 { $0.append($1) }
+                        }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Color.muted)
+                        HStack {
+                            Button("Start today") { start(routine) }
+                            Spacer()
+                            Button("Schedule") { store.present(.plan(routine.plan(on: Day.key()))) }
+                            Spacer()
+                            Menu {
+                                Button("Edit", systemImage: "pencil") { editing = routine }
+                                Button("Duplicate", systemImage: "plus.square.on.square") { editing = routine.duplicate() }
+                            } label: {
+                                Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                            }.accessibilityLabel("Manage " + routine.title)
+                        }.buttonStyle(.borderless)
+                    }
+                }
+            }
+            .navigationTitle("Strength routines")
+            .toolbar { Button("Done") { dismiss() } }
+            .disabled(starting)
+        }
+        .tint(Color.iris)
+        .interactiveDismissDisabled(starting)
+        .sheet(item: $editing) { PlanEditor(routine: $0) }
+        .alert("Could not start workout", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK") { problem = nil }
+        } message: { Text(problem ?? "") }
+    }
+
+    private func start(_ routine: Routine) {
+        guard !starting else { return }
+        starting = true
+        Task {
+            defer { starting = false }
+            do {
+                let workout = try await store.save(routine.workoutToday())
+                store.present(.workout(workout))
+            } catch { problem = error.localizedDescription }
+        }
+    }
+}
+
 struct PlanEditor: View {
     @EnvironmentObject private var store: KinisiStore
     @Environment(\.dismiss) private var dismiss
@@ -1173,7 +1248,15 @@ struct PlanEditor: View {
     @State private var saving = false
     @State private var prompt: EditorPrompt?
 
-    init(plan: Plan) {
+    private let routineID: Int64?
+    private var isRoutine: Bool { routineID != nil }
+
+    init(routine: Routine) {
+        self.init(plan: routine.plan(on: Day.key()), routineID: routine.id)
+    }
+
+    init(plan: Plan, routineID: Int64? = nil) {
+        self.routineID = routineID
         _plan = State(initialValue: plan)
         let workout = Workout(date: plan.date, title: plan.title)
         _draft = State(initialValue: SessionDraft(workout: workout, moves: DraftMove.make(plan.sets, suggestion: nil)))
@@ -1181,7 +1264,7 @@ struct PlanEditor: View {
 
     private var strength: Bool { plan.kind == "strength" }
     private var canStart: Bool {
-        guard strength && plan.status == "planned" else { return false }
+        guard !isRoutine && strength && plan.status == "planned" else { return false }
         // Save changes to an existing run, skipped or completed session before starting it.
         return plan.id == 0 || store.plans.contains { $0.id == plan.id && $0.kind == "strength" && $0.status == "planned" }
     }
@@ -1193,14 +1276,16 @@ struct PlanEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Session title", text: $draft.workout.title)
-                    DatePicker("Date", selection: day, displayedComponents: .date)
-                    Picker("Type", selection: $plan.kind) {
-                        Text("Run").tag("run")
-                        Text("Strength").tag("strength")
-                    }.disabled(draft.total > 0)
-                    Picker("Status", selection: $plan.status) {
-                        ForEach(["planned", "completed", "skipped"], id: \.self) { Text($0.capitalized).tag($0) }
+                    TextField(isRoutine ? "Routine name" : "Session title", text: $draft.workout.title)
+                    if !isRoutine {
+                        DatePicker("Date", selection: day, displayedComponents: .date)
+                        Picker("Type", selection: $plan.kind) {
+                            Text("Run").tag("run")
+                            Text("Strength").tag("strength")
+                        }.disabled(draft.total > 0)
+                        Picker("Status", selection: $plan.status) {
+                            ForEach(["planned", "completed", "skipped"], id: \.self) { Text($0.capitalized).tag($0) }
+                        }
                     }
                     if !strength {
                         Text("Include distance in the title, e.g. 5 mi run. Planned miles reserve part of your goal until activities sync.")
@@ -1209,12 +1294,15 @@ struct PlanEditor: View {
                 }
                 if strength { exercises }
                 Section("Notes") { TextField("Optional", text: $plan.notes, axis: .vertical) }
-                if plan.id != 0 {
-                    Button("Delete plan", role: .destructive) { prompt = .delete }
+                if !isRoutine && strength && draft.total > 0 {
+                    SaveRoutineButton(workout: payload).disabled(draft.issue != nil)
+                }
+                if (routineID ?? plan.id) != 0 {
+                    Button(isRoutine ? "Delete routine" : "Delete plan", role: .destructive) { prompt = .delete }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Session plan")
+            .navigationTitle(isRoutine ? "Strength routine" : "Session plan")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -1240,7 +1328,7 @@ struct PlanEditor: View {
         .alert(item: $prompt) { issue in
             switch issue {
             case .delete:
-                return Alert(title: Text("Delete this plan?"), primaryButton: .destructive(Text("Delete")) {
+                return Alert(title: Text(isRoutine ? "Delete this routine?" : "Delete this plan?"), primaryButton: .destructive(Text("Delete")) {
                     write(delete: true)
                 }, secondaryButton: .cancel())
             case .remove(let id):
@@ -1274,9 +1362,15 @@ struct PlanEditor: View {
         }
     }
 
+    private var payload: Workout {
+        var workout = draft.payload
+        workout.notes = plan.notes
+        return workout
+    }
+
     private func write(start: Bool = false, delete: Bool = false) {
         guard !saving else { return }
-        if !delete, draft.total > 0, let issue = draft.issue {
+        if !delete, isRoutine || draft.total > 0, let issue = draft.issue {
             prompt = .problem(issue)
             return
         }
@@ -1287,6 +1381,15 @@ struct PlanEditor: View {
         Task {
             defer { saving = false }
             do {
+                if let id = routineID {
+                    var routine = Routine(payload)
+                    routine.id = id
+                    let route = id == 0 ? "routines" : "routines/\(id)"
+                    if delete { try await store.write("DELETE", route) }
+                    else { try await store.write(id == 0 ? "POST" : "PUT", route, routine) }
+                    dismiss()
+                    return
+                }
                 if start {
                     var workout = Workout(date: Day.key(), title: session.title, sets: session.sets, notes: session.notes)
                     if session.id != 0 { workout.sourcePlanId = session.id }
