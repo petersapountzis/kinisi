@@ -283,13 +283,6 @@ private struct TrainingDay: Identifiable {
     var total: Double { activities.compactMap(\.duration).reduce(0, +) }
     var run: Double { activities.filter(\.running).compactMap(\.duration).reduce(0, +) }
     var lift: Double { activities.filter(\.strength).compactMap(\.duration).reduce(0, +) }
-    var pendingPlan: Plan? {
-        plans.first { plan in
-            guard plan.status == "planned" else { return false }
-            if plan.kind == "run" { return !activities.contains(where: \.running) }
-            return !activities.contains(where: \.strength) && !workouts.contains { $0.sets.contains(where: \.completed) }
-        }
-    }
     var empty: Bool { workouts.isEmpty && plans.isEmpty && activities.isEmpty && draft == nil && route == nil }
 }
 
@@ -372,7 +365,8 @@ private struct SessionButtonStyle: ButtonStyle {
 }
 
 private struct SessionSpotlight: View {
-    let today: TrainingDay?
+    let resume: Workout?
+    let pendingPlan: Plan?
     let upcoming: Suggestion?
     let route: Plan?
     @EnvironmentObject private var store: KinisiStore
@@ -462,10 +456,8 @@ private struct SessionSpotlight: View {
 
     var body: some View {
         VStack(alignment: .leading) {
-            if let workout = store.activeWorkout { active(workout) }
-            else if let workout = today?.workouts.first(where: { $0.sets.contains { !$0.completed } }) {
-                active(workout)
-            } else if let plan = today?.pendingPlan {
+            if let resume { active(resume) }
+            else if let plan = pendingPlan {
                 Button { store.present(.plan(plan)) } label: {
                     HStack {
                         heading("Today", title: plan.title, detail: "Review plan")
@@ -843,10 +835,12 @@ struct Dashboard: View {
                 VStack(alignment: .leading, spacing: 16) {
                     periodNav(days)
                     if mode == .week && offset == 0 {
-                        if store.activeWorkout != nil || !week.suggestions.isEmpty || route != nil ||
-                            today?.workouts.contains(where: { $0.sets.contains { !$0.completed } }) == true ||
-                            today?.pendingPlan != nil {
-                            SessionSpotlight(today: today, upcoming: week.suggestions.first, route: route)
+                        let resume = store.sessions.spotlight(today: today?.workouts ?? [])
+                        let plan = today.flatMap {
+                            store.sessions.pendingPlan($0.plans, workouts: $0.workouts, activities: $0.activities)
+                        }
+                        if resume != nil || !week.suggestions.isEmpty || route != nil || plan != nil {
+                            SessionSpotlight(resume: resume, pendingPlan: plan, upcoming: week.suggestions.first, route: route)
                         }
                         goalPanel(week, days: days)
                     }

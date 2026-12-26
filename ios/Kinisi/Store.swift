@@ -107,7 +107,7 @@ enum Credentials {
     @Published var syncing = false
     @Published var ready = false
     @Published private(set) var startingWorkout = false
-    @Published private var activeID = UserDefaults.standard.integer(forKey: "activeWorkoutID")
+    @Published private(set) var sessions = WorkoutSessions(defaults: .standard) { RestTimer.shared.finish() }
     private var accepted: [Int64: Suggestion] = [:]
     private var checkedForResume = false
     private var generation = 0
@@ -115,10 +115,7 @@ enum Credentials {
     func present(_ item: Sheet) { sheet = item }
 
     var activeWorkout: Workout? {
-        guard activeID > 0 else { return nil }
-        return workouts.first {
-            $0.id == Int64(activeID) && $0.date == Day.key() && $0.sets.contains { !$0.completed }
-        }
+        sessions.active(in: workouts)
     }
 
     func acceptedSuggestion(for id: Int64) -> Suggestion? { accepted[id] }
@@ -126,45 +123,41 @@ enum Credentials {
     // Keep the original guidance separate from edited set values.
     private let guidanceURL = URL.applicationSupportDirectory.appendingPathComponent("active-guidance.json")
     init() {
-        if activeID > 0, let data = try? Data(contentsOf: guidanceURL),
+        if sessions.activeID > 0, let data = try? Data(contentsOf: guidanceURL),
            let cached = try? JSONDecoder().decode([Int64: Suggestion].self, from: data),
-           let source = cached[Int64(activeID)] {
-            accepted[Int64(activeID)] = source
+           let source = cached[sessions.activeID] {
+            accepted[sessions.activeID] = source
         }
     }
 
     // A deliberate close leaves the Resume action
     // available but a relaunch after an interruption reopens the editor itself.
     func track(_ workout: Workout) {
-        guard workout.id > 0 else { return }
-        guard workout.date == Day.key(), workout.sets.contains(where: { !$0.completed }) else {
-            endSession(workout.id)
+        let previous = sessions.activeID
+        guard sessions.track(workout) else {
+            if previous == workout.id { clearGuidance() }
             return
         }
-        if activeID != Int(workout.id) {
+        if previous != workout.id {
             if let source = accepted[workout.id], let data = try? JSONEncoder().encode([workout.id: source]) {
                 try? data.write(to: guidanceURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             } else {
                 try? FileManager.default.removeItem(at: guidanceURL)
             }
         }
-        activeID = Int(workout.id)
-        UserDefaults.standard.set(activeID, forKey: "activeWorkoutID")
-        UserDefaults.standard.set(true, forKey: "editorOpen")
         RestTimer.shared.show(workout)
     }
-    func closeEditor(_ id: Int64) {
-        if Int64(activeID) == id {
-            UserDefaults.standard.set(false, forKey: "editorOpen")
-            RestTimer.shared.finish()
-        }
+
+    func closeEditor(_ id: Int64) { sessions.closeEditor(id) }
+
+    func finish(_ workout: Workout) {
+        sessions.finish(workout)
+        clearGuidance()
     }
-    func endSession(_ id: Int64) {
-        guard id == Int64(activeID) else { return }
-        closeEditor(id)
-        activeID = 0
+
+    private func clearGuidance() {
+        guard sessions.activeID == 0 else { return }
         try? FileManager.default.removeItem(at: guidanceURL)
-        UserDefaults.standard.removeObject(forKey: "activeWorkoutID")
     }
 
     func start(_ suggestion: Suggestion) async {
@@ -246,7 +239,8 @@ enum Credentials {
     func delete(_ id: Int64) async throws {
         try await write("DELETE","workouts/\(id)")
         accepted.removeValue(forKey: id)
-        endSession(id)
+        sessions.delete(id)
+        clearGuidance()
     }
     func write(_ method: String, _ route: String, _ value: (any Encodable)? = nil) async throws {
         _ = try await db.request(method,route,value)
