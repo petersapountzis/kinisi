@@ -1,0 +1,274 @@
+package coach
+
+import (
+	"errors"
+	"reflect"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/petersapountzis/kinisi/internal/catalog"
+	"github.com/petersapountzis/kinisi/internal/training"
+)
+
+type Request struct {
+	Prompt    string    `json:"prompt"`
+	Date      string    `json:"date"`
+	Original  *Proposal `json:"original,omitempty"`
+	Confirmed bool      `json:"confirmed"`
+}
+
+func Notice(action Action, message string) Proposal {
+	return Proposal{Version: 1, Action: action, Message: message, Warnings: []string{}, Exercises: []Exercise{}}
+}
+
+var days = regexp.MustCompile(`(?i)\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d\d-\d\d)\b`)
+
+func LocalDate(today, prompt string) string {
+	d, err := time.Parse(time.DateOnly, today)
+	matches := days.FindAllString(strings.ToLower(prompt), -1)
+	if err != nil || len(matches) != 1 {
+		return ""
+	}
+	switch day := matches[0]; day {
+	case "today":
+		return today
+	case "tomorrow":
+		return d.AddDate(0, 0, 1).Format(time.DateOnly)
+	default:
+		if date, err := time.Parse(time.DateOnly, day); err == nil && !date.Before(d) {
+			return day
+		}
+		for i := 1; i <= 7; i++ {
+			next := d.AddDate(0, 0, i)
+			if strings.ToLower(next.Weekday().String()) == day {
+				return next.Format(time.DateOnly)
+			}
+		}
+	}
+	return ""
+}
+
+func (r Request) Reduction() bool { return strings.Contains(strings.ToLower(r.Prompt), "hamstring") }
+
+var concern = regexp.MustCompile(`(?i)\b(numb\w*|weak\w*|tingling|bladder|bowel|incontinence|fever|trauma|fall|severe|sharp|radiat\w*|shooting|worsening)\b`)
+
+func (r Request) Screen() *Proposal {
+	var p Proposal
+	switch {
+	case concern.MatchString(r.Prompt):
+		p = Notice(SafetyStop, "Stop training and seek urgent medical assessment.")
+	case r.Date == "":
+		p = Notice(Clarify, "Specify one day, for example tomorrow or YYYY-MM-DD.")
+	case r.Reduction() && r.Original == nil:
+		p = Notice(Clarify, "Specify one planned lower session by its exact title on "+r.Date+" with catalog hamstring sets.")
+	case !r.Reduction() && !strings.Contains(strings.ToLower(r.Prompt), "mobility"):
+		p = Notice(Clarify, "For "+r.Date+", is this mild tightness only? If comfortable, request gentle mobility and describe any other symptoms. This planner cannot provide treatment.")
+	default:
+		return nil
+	}
+	return &p
+}
+
+func hamstring(e catalog.Exercise) bool {
+	for _, m := range e.Muscles {
+		if m.Role == "primary" && (m.ID == "hamstring_complex" || m.Group == "hamstring_complex") {
+			return true
+		}
+	}
+	return false
+}
+
+func prescription(s training.Set) Set {
+	load := s.Weight
+	if load != nil {
+		kg := *load
+		if s.Unit == "lb" {
+			kg *= 0.45359237
+		}
+		if kg == 0 {
+			load = nil
+		} else {
+			load = &kg
+		}
+	}
+	return Set{Reps: s.Reps, Seconds: s.DurationSeconds, LoadKG: load}
+}
+
+// Select locally so notes, other sessions and the full catalog never travel.
+func (r *Request) Select(plans []training.Plan) *training.Plan {
+	if !r.Reduction() {
+		return nil
+	}
+	library, err := catalog.Load()
+	if err != nil {
+		return nil
+	}
+	var matches, named []training.Plan
+	for _, p := range plans {
+		if p.Date != r.Date || p.Status != "planned" || p.Kind != "strength" {
+			continue
+		}
+		lower := strings.Contains(strings.ToLower(p.Title), "lower") || strings.Contains(strings.ToLower(p.Title), "leg")
+		for _, s := range p.Sets {
+			if s.ExerciseID != nil {
+				e, _ := library.Lookup(*s.ExerciseID)
+				lower = lower || hamstring(e)
+			}
+		}
+		if !lower {
+			continue
+		}
+		matches = append(matches, p)
+		if strings.Contains(strings.ToLower(r.Prompt), strings.ToLower(p.Title)) {
+			named = append(named, p)
+		}
+	}
+	if len(named) > 0 {
+		matches = named
+	}
+	if len(matches) != 1 {
+		return nil
+	}
+	p := matches[0]
+	original := Notice(UpdatePlan, "Original session")
+	original.PlanID = &p.ID
+	original.Date = &p.Date
+	original.Title = &p.Title
+	for _, s := range p.Sets {
+		if s.ExerciseID == nil {
+			return nil
+		}
+		n := len(original.Exercises)
+		if n == 0 || original.Exercises[n-1].ExerciseID != *s.ExerciseID {
+			original.Exercises = append(original.Exercises, Exercise{ExerciseID: *s.ExerciseID})
+			n++
+		}
+		e := &original.Exercises[n-1]
+		e.Sets = append(e.Sets, prescription(s))
+	}
+	r.Original = &original
+	return &p
+}
+
+var invalid = errors.New("invalid workout proposal")
+
+func (r Request) Context() (Context, error) {
+	ctx := Context{Date: r.Date}
+	lib, err := catalog.Load()
+	if err != nil {
+		return ctx, err
+	}
+	ids := []string{"1862", "1938", "1002", "2488"}
+	if r.Reduction() {
+		o := r.Original
+		if o == nil || o.PlanID == nil || o.Title == nil || o.Action != UpdatePlan {
+			return ctx, invalid
+		}
+		ctx.Candidates = []training.Plan{{ID: *o.PlanID, Title: *o.Title, Date: r.Date, Status: "planned", Kind: "strength"}}
+		ids = nil
+		for _, e := range o.Exercises {
+			ids = append(ids, e.ExerciseID)
+		}
+	} else if r.Original != nil {
+		return ctx, invalid
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		e, ok := lib.Lookup(id)
+		if !ok || seen[id] {
+			return ctx, invalid
+		}
+		seen[id] = true
+		ctx.Catalog = append(ctx.Catalog, e)
+	}
+	if r.Original != nil {
+		if _, err := r.Original.validate(ctx); err != nil {
+			return ctx, err
+		}
+	}
+	return ctx, nil
+}
+
+// Review is shared by the server, phone preview and final local confirmation.
+func (r Request) Review(raw []byte, original *training.Plan) (Proposal, *training.Plan, error) {
+	ctx, err := r.Context()
+	if err != nil {
+		return Proposal{}, nil, err
+	}
+	p, plan, err := ParseProposal(raw, ctx)
+	if err != nil {
+		return Proposal{}, nil, err
+	}
+	if plan == nil {
+		switch p.Action {
+		case SafetyStop:
+			return Notice(SafetyStop, "Stop training and seek medical assessment."), nil, nil
+		case Clarify:
+			return Notice(Clarify, "Please clarify your goal, symptoms and comfortable movements for "+r.Date+"."), nil, nil
+		default:
+			return Notice(Error, "No proposal available."), nil, nil
+		}
+	}
+	if r.Screen() != nil || (p.Action == UpdatePlan) != r.Reduction() {
+		return Proposal{}, nil, invalid
+	}
+	if original != nil {
+		plan.Notes = original.Notes
+	}
+	p.Warnings = []string{}
+	if r.Reduction() {
+		before := r.Original.Exercises
+		if len(p.Exercises) != len(before) {
+			return Proposal{}, nil, invalid
+		}
+		offset := 0
+		reduced := false
+		for i, e := range p.Exercises {
+			old := before[i]
+			n := len(e.Sets)
+			if e.ExerciseID != old.ExerciseID || n > len(old.Sets) || !reflect.DeepEqual(e.Sets, old.Sets[:n]) {
+				return Proposal{}, nil, invalid
+			}
+			if n < len(old.Sets) {
+				if !hamstring(ctx.Catalog[i]) {
+					return Proposal{}, nil, invalid
+				}
+				reduced = true
+			}
+			if original != nil {
+				plan.Sets = append(plan.Sets, original.Sets[offset:offset+n]...)
+			}
+			offset += len(old.Sets)
+		}
+		if !reduced {
+			return Proposal{}, nil, invalid
+		}
+		plan.Title = *r.Original.Title
+		p.Message = "Reduced hamstring sets. Other work is unchanged."
+	} else {
+		if len(p.Exercises) > 3 {
+			return Proposal{}, nil, invalid
+		}
+		seen := map[string]bool{}
+		for _, e := range p.Exercises {
+			if len(e.Sets) > 2 || seen[e.ExerciseID] {
+				return Proposal{}, nil, invalid
+			}
+			seen[e.ExerciseID] = true
+			for _, s := range e.Sets {
+				if s.LoadKG != nil || s.Reps != nil && *s.Reps > 10 || s.Seconds != nil && *s.Seconds > 30 {
+					return Proposal{}, nil, invalid
+				}
+				plan.Sets = append(plan.Sets, training.Set{ExerciseID: copyTarget(&e.ExerciseID), Reps: s.Reps, DurationSeconds: s.Seconds, Unit: "kg"})
+			}
+		}
+		plan.Title = "Gentle mobility"
+		p.Message = "Optional gentle movement only. Stop if uncomfortable."
+	}
+	p.Title = &plan.Title
+	if err := plan.Validate(); err != nil {
+		return Proposal{}, nil, err
+	}
+	return p, plan, nil
+}

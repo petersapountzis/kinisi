@@ -24,6 +24,7 @@ import (
 // Engine owns one SQLite store. Swift keeps the Garmin key in Keychain.
 type Engine struct {
 	mu      sync.RWMutex
+	pending *approval
 	syncing sync.Mutex
 	db      *store.Store
 	api     http.Handler
@@ -53,6 +54,10 @@ func (e *Engine) Request(method, path, body string) (string, error) {
 	if e.db == nil {
 		return "", errClosed
 	}
+	return e.request(method, path, body)
+}
+
+func (e *Engine) request(method, path, body string) (string, error) {
 	if !strings.HasPrefix(path, "/api/") {
 		return "", errors.New("expected a local API path")
 	}

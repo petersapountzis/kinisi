@@ -1,0 +1,174 @@
+package mobile
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/petersapountzis/kinisi/internal/coach"
+	"github.com/petersapountzis/kinisi/internal/training"
+	"github.com/petersapountzis/kinisi/internal/web"
+)
+
+type fakePlanner struct{ t *testing.T }
+
+func (f fakePlanner) Generate(_ context.Context, instructions, input string, schema json.RawMessage) (json.RawMessage, error) {
+	if instructions == "" || string(schema) != coach.ProposalSchema || strings.Contains(input, "secret") || strings.Contains(input, "notes") {
+		f.t.Error("unexpected provider context")
+	}
+	var req struct {
+		Prompt   string
+		Original *coach.Proposal
+		Date     string
+	}
+	if err := json.Unmarshal([]byte(input), &req); err != nil {
+		return nil, err
+	}
+	if req.Date != "2027-01-05" {
+		f.t.Error(req.Date)
+	}
+	if strings.Contains(req.Prompt, "refuse") {
+		return nil, errors.New("private failure")
+	}
+	if req.Original != nil {
+		p := req.Original
+		p.Exercises[1].Sets = p.Exercises[1].Sets[:1]
+		if strings.Contains(req.Prompt, "wrong") {
+			*p.PlanID++
+		}
+		if strings.Contains(req.Prompt, "unrelated") {
+			*p.Exercises[0].Sets[0].Reps++
+		}
+		return json.Marshal(p)
+	}
+	raw := `{"version":1,"action":"create_plan","plan_id":null,"date":"2027-01-05","title":"Untrusted","exercises":[{"exercise_id":"1862","sets":[{"reps":null,"seconds":20,"load_kg":null}]}],"message":"Untrusted","warnings":[]}`
+	if strings.Contains(req.Prompt, "unknown") {
+		raw = strings.Replace(raw, "1862", "fiction", 1)
+	}
+	if strings.Contains(req.Prompt, "heavy") {
+		raw = strings.Replace(raw, "kg\":null", "kg\":200", 1)
+	}
+	return []byte(raw), nil
+}
+
+func TestPlanning(t *testing.T) {
+	server := httptest.NewTLSServer(web.ProposalHandler("token", fakePlanner{t}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "test.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { db.Close() }()
+	const lower = `{"date":"2027-01-05","title":"Lower day","status":"planned","kind":"strength","notes":"secret","sets":[{"exercise_id":"369","reps":8,"weight":70,"unit":"lb"},{"exercise_id":"364","reps":10,"unit":"kg"},{"exercise_id":"364","reps":10,"unit":"kg"}]}`
+	call := func(method, path, body string) string {
+		t.Helper()
+		v, err := db.Request(method, "/api/plans"+path, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	call("POST", "", lower)
+	list := func() []training.Plan {
+		var plans []training.Plan
+		if err := json.Unmarshal([]byte(call("GET", "?from=2027-01-05&to=2027-01-05", "")), &plans); err != nil {
+			t.Fatal(err)
+		}
+		return plans
+	}
+	preview := func(prompt string, action coach.Action) review {
+		t.Helper()
+		raw, err := db.preview(server.Client(), server.URL, "token", "2027-01-04", prompt, true)
+		var v review
+		if err != nil || json.Unmarshal([]byte(raw), &v) != nil || v.Proposal.Action != action {
+			t.Fatalf("%s: %v %s", prompt, err, raw)
+		}
+		if (action == coach.CreatePlan || action == coach.UpdatePlan) != (v.Ticket != "") {
+			t.Fatal(raw)
+		}
+		return v
+	}
+	reload := func() {
+		db.Close()
+		db, err = Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const update = "My hamstrings are sore. Reduce hamstring focus on tomorrow’s lower day."
+	const rehab = "My lower back feels tight. Plan a rehab session for Tuesday."
+	const mobility = rehab + " Mild tightness only, gentle mobility is comfortable."
+	before := list()
+	if _, err := db.preview(server.Client(), server.URL, "token", "2027-01-04", update, false); err == nil {
+		t.Fatal("missing consent")
+	}
+	preview(rehab, coach.Clarify)
+	preview(mobility+" New numbness", coach.SafetyStop)
+	preview("mobility", coach.Clarify)
+	for _, prompt := range []string{mobility + " refuse", mobility + " unknown", mobility + " heavy", update + " wrong", update + " unrelated"} {
+		preview(prompt, coach.Error)
+	}
+	cancelled := preview(update, coach.UpdatePlan)
+	stale := preview(update, coach.UpdatePlan)
+	if db.ConfirmProposal(cancelled.Ticket) == nil || !reflect.DeepEqual(list(), before) {
+		t.Fatal("unapproved change")
+	}
+	call("PUT", "/1", strings.Replace(lower, "secret", "secret edited", 1))
+	if db.ConfirmProposal(stale.Ticket) == nil {
+		t.Fatal("stale update")
+	}
+	v := preview(update, coach.UpdatePlan)
+	if v.Original == nil || v.Names["364"] != "Leg Curl" || db.ConfirmProposal(v.Ticket) != nil {
+		t.Fatal("update failed")
+	}
+	reload()
+	updated := list()
+	if len(updated) != 1 || updated[0].ID != 1 || updated[0].Notes != "secret edited" || !reflect.DeepEqual(updated[0].Sets, before[0].Sets[:2]) {
+		t.Fatalf("bad update %+v", updated)
+	}
+	v = preview(mobility, coach.CreatePlan)
+	if v.Proposal.Title == nil || *v.Proposal.Title != "Gentle mobility" || len(list()) != 1 || db.ConfirmProposal(v.Ticket) != nil || db.ConfirmProposal(v.Ticket) == nil {
+		t.Fatal("create or replay")
+	}
+	reload()
+	if db.ConfirmProposal(preview(mobility, coach.CreatePlan).Ticket) == nil {
+		t.Fatal("duplicate create")
+	}
+	plans := list()
+	if len(plans) != 2 {
+		t.Fatal(plans)
+	}
+	for _, p := range plans {
+		if p.ID == 1 {
+			if !reflect.DeepEqual(p, updated[0]) {
+				t.Fatal("overwritten")
+			}
+		} else if len(p.Sets) != 1 || *p.Sets[0].DurationSeconds != 20 || *p.Sets[0].ExerciseID != "1862" {
+			t.Fatal(p)
+		}
+	}
+	call("POST", "", lower)
+	preview(update, coach.Clarify)
+}
+
+func TestProposalAuthorization(t *testing.T) {
+	for _, tc := range []struct {
+		token, auth string
+		status      int
+	}{{"", "Bearer ", 401}, {"token", "", 401}, {"token", "Bearer wrong", 401}, {"token", "Bearer token", 400}} {
+		req := httptest.NewRequest("POST", "/api/coach/proposals", strings.NewReader(`{"prompt":"mobility","date":"2027-01-05","confirmed":false}`))
+		req.Header.Set("Authorization", tc.auth)
+		w := httptest.NewRecorder()
+		web.ProposalHandler(tc.token, nil).ServeHTTP(w, req)
+		p, _, err := coach.ParseProposal(w.Body.Bytes(), coach.Context{})
+		if err != nil || p.Action != coach.Error || w.Code != tc.status || w.Header().Get("Content-Type") != "application/json" {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+}
