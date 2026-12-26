@@ -53,3 +53,9 @@ For automatic reloads, stop the server and run these commands with Node 22.18+:
 npm ci --prefix frontend
 node scripts/dev.mjs
 ```
+
+## Server-side structured planning
+
+Set `OPENAI_API_KEY` and `KINISI_OPENAI_MODEL` in the Go server process before calling `coachopenai.NewClient()`. Both are required. Choose a Responses model that supports [strict structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses). Keep credentials out of source control, frontend assets and iPhone builds.
+
+`Generate` sends the supplied instructions, input and JSON Schema to OpenAI with `store: false`. Requests have a 60-second timeout, a 4,096-token output limit and a 2 MiB response limit. The caller must validate the returned JSON object and obtain user approval before applying a proposal. This client has no route or workout storage integration.
