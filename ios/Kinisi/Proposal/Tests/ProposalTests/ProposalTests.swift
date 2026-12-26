@@ -95,3 +95,28 @@ private func decode(_ json: String) throws -> WorkoutProposal {
     #expect(count == 1)
     #expect(review.phase == .cancelled)
 }
+
+#if os(iOS)
+import SwiftUI
+
+@MainActor @Test func phoneLayoutAndCancellation() async throws {
+    let original = try decode(Example.original)
+    for json in [Example.lower, Example.mobility, Example.notice("clarify", "Which day?"),
+                 Example.notice("safety_stop", "Stop."), Example.notice("error", "Retry."), "{}"] {
+        var cancelled = false
+        let review = ProposalReview(prompt: "Change my workout", original: original,
+                                    request: { _ in Data(json.utf8) },
+                                    onConfirm: { _ in Issue.record("Unexpected confirmation") },
+                                    onCancel: { cancelled = true })
+        await review.submit()
+        let host = UIHostingController(rootView: ProposalView(review: review))
+        let size = host.sizeThatFits(in: CGSize(width: 375, height: 667))
+        #expect(size.width > 0 && size.width <= 375)
+        #expect(size.height > 0)
+        #expect(review.canConfirm == (json == Example.lower || json == Example.mobility))
+        review.cancel()
+        review.confirm()
+        #expect(cancelled)
+    }
+}
+#endif
