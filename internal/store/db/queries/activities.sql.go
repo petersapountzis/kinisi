@@ -26,8 +26,19 @@ WHERE EXISTS (
  SELECT 1 FROM automatic_strength_links AS auto
  WHERE auto.workout_id = workouts.id AND auto.activity_id = workouts.garmin_activity_id
  AND ((SELECT count(*) FROM workouts AS other WHERE other.date = workouts.date) != 1
-   OR (SELECT count(*) FROM garmin_activities AS a WHERE substr(a.started_local, 1, 10) = workouts.date
-       AND lower(a.activity_type) IN ('strength_training', 'fitness_equipment')) != 1
+   OR EXISTS (
+       SELECT 1 FROM garmin_activities AS a JOIN garmin_activities AS original ON original.id = auto.activity_id
+       WHERE substr(a.started_local, 1, 10) = workouts.date AND a.id != original.id
+         AND lower(a.activity_type) IN ('strength_training', 'fitness_equipment')
+         AND NOT coalesce((
+           (a.id >> 51) != (original.id >> 51) AND a.activity_type = original.activity_type
+           AND length(a.started_local) >= 19 AND length(original.started_local) >= 19
+           AND abs(unixepoch(a.started_local) - unixepoch(original.started_local)) <= 120
+           AND min(a.duration_s, original.duration_s) > 0
+           AND abs(a.duration_s - original.duration_s) <= min(120, 0.05 * min(a.duration_s, original.duration_s))
+           AND (a.distance_m IS NULL OR original.distance_m IS NULL
+                OR abs(a.distance_m - original.distance_m) <= 0.05 * min(a.distance_m, original.distance_m))
+         ), 0))
    OR NOT EXISTS (SELECT 1 FROM garmin_activities AS a WHERE a.id = auto.activity_id
        AND substr(a.started_local, 1, 10) = workouts.date
        AND lower(a.activity_type) IN ('strength_training', 'fitness_equipment')))
