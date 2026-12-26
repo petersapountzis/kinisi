@@ -118,7 +118,7 @@ private struct RootView: View {
                     if a.localDay < Day.key() {
                         SessionRecap(activityID: a.activityId)
                     } else { LogForm(activity: a) }
-                case .plan(let p): LogForm(plan:p)
+                case .plan(let p): PlanEditor(plan: p)
                 }
             }
             .safeAreaInset(edge:.top) {
@@ -133,32 +133,13 @@ private struct RootView: View {
 private struct LogForm: View {
     @EnvironmentObject var store: KinisiStore
     @Environment(\.dismiss) private var dismiss
-    @State var plan: Plan?
     @State var activity: Activity?
     @State private var saving = false
-    @State private var confirm = false
     @State private var error = ""
 
-    var id: Int64 { plan?.id ?? 0 }
     var body: some View {
         NavigationStack {
             Form {
-                if let plan = Binding($plan) {
-                    TextField("Session title",text:plan.title)
-                    if plan.wrappedValue.kind == "run" {
-                        Text("Include distance in the title, e.g. 5 mi run. Planned miles reserve part of your goal until activities sync.")
-                            .font(.caption).foregroundStyle(Color.muted)
-                    }
-                    dayPicker(plan.date)
-                    Picker("Type",selection:plan.kind) {
-                        Text("Run").tag("run")
-                        Text("Strength").tag("strength")
-                    }
-                    Picker("Status",selection:plan.status) {
-                        ForEach(["planned","completed","skipped"],id:\.self) { Text($0.capitalized).tag($0) }
-                    }
-                    Section("Notes") { TextField("Optional",text:plan.notes,axis:.vertical) }
-                }
                 if let binding = Binding($activity), let a = activity {
                     Section(a.activityName) {
                         Text(a.startTimeLocal)
@@ -185,32 +166,23 @@ private struct LogForm: View {
                     Section("Notes") { TextField("Add context",text:binding.notes,axis:.vertical) }
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
-                if id != 0 { Button("Delete",role:.destructive) { confirm = true } }
             }
-            .navigationTitle(plan != nil ? "Session plan" : "Imported activity")
+            .navigationTitle("Imported activity")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement:.confirmationAction) { Button("Save") { write(false) } }
+                ToolbarItem(placement:.confirmationAction) { Button("Save") { write() } }
             }.disabled(saving)
-            .confirmationDialog("Delete this entry?",isPresented:$confirm) {
-                Button("Delete",role:.destructive) { write(true) }
-            }
         }.interactiveDismissDisabled(saving)
     }
-    private func dayPicker(_ field: Binding<String>) -> some View {
-        DatePicker("Date",selection:Binding(get:{ Day.formatter.date(from: field.wrappedValue) ?? Date() },set:{ field.wrappedValue = Day.key($0) }),displayedComponents:.date)
-    }
-    private func write(_ deleting: Bool) {
-        guard !saving else { return }
+
+    private func write() {
+        guard !saving, let a = activity else { return }
         saving = true
         Task {
             defer { saving = false }
             do {
-                let route = "plans" + (id == 0 ? "" : "/\(id)")
-                if deleting { try await store.write("DELETE",route) }
-                else if let a = activity { try await store.write("PUT","activities/\(a.id)/notes",["notes":a.notes]) }
-                else if let plan { try await store.write(id == 0 ? "POST" : "PUT",route,plan) }
+                try await store.write("PUT","activities/\(a.id)/notes",["notes":a.notes])
                 dismiss()
             } catch { self.error = error.localizedDescription }
         }
@@ -303,30 +275,22 @@ private struct SessionRecap: View {
         }
         return VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 16) {
-                if !done.isEmpty {
-                    HStack {
-                        Text("REPS PER SET").font(.caption2.bold()).tracking(1.6)
-                        Spacer()
-                        Text("Peak  \(done.compactMap(\.reps).max() ?? 0)").font(.caption.monospacedDigit())
-                    }.foregroundStyle(Color.iris)
-                    let peak = max(1, done.compactMap(\.reps).max() ?? 0)
-                    HStack(alignment: .bottom, spacing: min(3, 100 / CGFloat(done.count))) {
-                        ForEach(done.indices, id: \.self) { i in
-                            let ratio = CGFloat(done[i].reps ?? 0) / CGFloat(peak)
-                            Capsule().fill(Color.iris.opacity(0.35 + 0.65 * ratio))
-                                .frame(maxWidth: 24).frame(height: max(3, 70 * ratio))
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Reps per set")
-                        .accessibilityValue(done.compactMap(\.reps).map(String.init).joined(separator: ", "))
-                }
+                let reps = done.compactMap(\.reps)
+                let seconds = done.compactMap(\.durationSeconds)
+                if !reps.isEmpty { SetChart(label: "Reps per set", values: reps) }
+                if !seconds.isEmpty { SetChart(label: "Seconds per set", values: seconds) }
                 HStack {
-                    metric("Lb lifted", Int(done.reduce(0) { $0 + $1.volumePounds }.rounded()).formatted())
+                    if !reps.isEmpty {
+                        metric("Lb lifted", Int(done.reduce(0) { $0 + $1.volumePounds }.rounded()).formatted())
+                        metric("Reps", reps.reduce(0, +).formatted())
+                    }
+                    if !seconds.isEmpty {
+                        metric("Timed", Duration.seconds(seconds.reduce(0, +)).formatted(.time(pattern: .minuteSecond)))
+                    }
                     metric("Sets done", done.count == lift.sets.count ? "\(done.count)" : "\(done.count)/\(lift.sets.count)")
-                    metric("Reps", done.reduce(0) { $0 + ($1.reps ?? 0) }.formatted())
                 }
             }.padding(18).background(Color.sessionGlow, in: RoundedRectangle(cornerRadius: 24))
+            if let notes = lift.notes, !notes.isEmpty { Text(notes) }
             if let linked = activity { garmin(linked) }
             if !names.isEmpty {
                 Text("Exercises").font(.title3.bold())
@@ -399,6 +363,30 @@ private struct SessionRecap: View {
     }
 }
 
+private struct SetChart: View {
+    let label: String
+    let values: [Int]
+
+    var body: some View {
+        let peak = max(1, values.max() ?? 0)
+        HStack {
+            Text(label.uppercased()).font(.caption2.bold()).tracking(1.6)
+            Spacer()
+            Text("Peak  \(peak)").font(.caption.monospacedDigit())
+        }.foregroundStyle(Color.iris)
+        HStack(alignment: .bottom, spacing: min(3, 100 / CGFloat(values.count))) {
+            ForEach(values.indices, id: \.self) { i in
+                let ratio = CGFloat(values[i]) / CGFloat(peak)
+                Capsule().fill(Color.iris.opacity(0.35 + 0.65 * ratio))
+                    .frame(maxWidth: 24).frame(height: max(3, 70 * ratio))
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityValue(values.map(String.init).joined(separator: ", "))
+    }
+}
+
 private struct RecapExercise: View {
     let name: String
     let sets: [LiftSet]
@@ -413,6 +401,13 @@ private struct RecapExercise: View {
         let done = sets.filter(\.completed)
         guard let first = done.first else { return "No completed sets" }
         let reps = done.compactMap(\.reps)
+        let seconds = done.compactMap(\.durationSeconds)
+        if !seconds.isEmpty {
+            let time = "\(seconds.reduce(0, +)) sec"
+            if !reps.isEmpty { return "\(reps.reduce(0, +)) reps   /   " + time }
+            if Set(seconds).count == 1 { return "\(seconds.count) × \(seconds[0]) sec" }
+            return "\(seconds.count) sets   /   " + time
+        }
         if done.allSatisfy({ $0.weight == first.weight && $0.unit == first.unit }) {
             let counts = Set(reps).count == 1 ? "\(done.count) × \(first.reps ?? 0)" : reps.map(String.init).joined(separator: " · ")
             return counts + " reps   /   " + load(first)
@@ -428,7 +423,11 @@ private struct RecapExercise: View {
                     Text("Set \(i + 1)").foregroundStyle(Color.muted)
                     Spacer()
                     if set.completed {
-                        Text("\(set.reps ?? 0) × " + load(set))
+                        if let seconds = set.durationSeconds {
+                            Text("\(seconds) sec" + ((set.weight ?? 0) > 0 ? " · " + load(set) : ""))
+                        } else {
+                            Text("\(set.reps ?? 0) × " + load(set))
+                        }
                         if let rir = set.rir { Text("\(rir == 5 ? "5+" : String(rir)) RIR").foregroundStyle(Color.iris) }
                     } else { Text("Not completed").foregroundStyle(Color.muted) }
                 }.font(.footnote.monospacedDigit()).padding(.vertical, 4)

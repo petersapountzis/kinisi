@@ -1,0 +1,2 @@
+ALTER TABLE planned_sessions ADD COLUMN targets TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE workouts ADD COLUMN notes TEXT NOT NULL DEFAULT '';

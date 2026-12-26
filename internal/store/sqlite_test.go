@@ -74,7 +74,7 @@ func TestMigrateExistingDatabase(t *testing.T) {
 		t.Fatalf("legacy data: %+v %v", got, err)
 	}
 	var version int
-	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 11 {
+	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 13 {
 		t.Fatalf("migration version: %d %v", version, err)
 	}
 }
@@ -189,6 +189,9 @@ func TestVersionNineSetCompletion(t *testing.T) {
 				INSERT INTO sets(workout_id,position,exercise,reps,weight,unit,completed)
 				VALUES (1,0,'Squat',5,100,'lb',1),(1,1,'Squat',NULL,NULL,'lb',0),(1,2,'Squat',5,100,'lb',0);
 				ALTER TABLE sets DROP COLUMN rir;
+				ALTER TABLE sets DROP COLUMN duration_seconds;
+				ALTER TABLE workouts DROP COLUMN notes;
+				ALTER TABLE planned_sessions DROP COLUMN targets;
 				PRAGMA user_version = 9;`
 			if variant == "missing" {
 				script += "ALTER TABLE sets DROP COLUMN completed;"
@@ -249,5 +252,45 @@ func TestOptionalRIR(t *testing.T) {
 	got, err := db.List(ctx, w.Date, w.Date)
 	if err != nil || got[0].Sets[0].RIR != nil {
 		t.Fatalf("could not clear rir: %+v %v", got, err)
+	}
+}
+
+func TestTimedSets(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(filepath.Join(t.TempDir(), "timed.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	w := training.Workout{Date: "2026-12-26", Title: "Core", Sets: []training.Set{
+		{Exercise: "Plank", Unit: "lb", DurationSeconds: ptr(45)},
+		{Exercise: "Plank", Unit: "lb", DurationSeconds: ptr(0)},
+		{Exercise: "Carry", Unit: "kg", DurationSeconds: ptr(90), Weight: ptr(20.0), Completed: ptr(false)},
+	}}
+	if err = db.Save(ctx, &w); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.List(ctx, w.Date, w.Date)
+	if err != nil || len(got) != 1 || len(got[0].Sets) != 3 {
+		t.Fatalf("load timed sets: %+v %v", got, err)
+	}
+	for i, set := range got[0].Sets {
+		if set.Reps != nil || set.DurationSeconds == nil || *set.DurationSeconds != *w.Sets[i].DurationSeconds ||
+			set.Completed == nil || *set.Completed != (i == 0) {
+			t.Fatalf("timed set %d: %+v", i, set)
+		}
+	}
+	for _, invalid := range []training.Set{
+		{DurationSeconds: ptr(0), Completed: ptr(true)},
+		{DurationSeconds: ptr(-1)},
+		{DurationSeconds: ptr(86401)},
+		{DurationSeconds: ptr(30), RIR: ptr(1)},
+		{DurationSeconds: ptr(30), Reps: ptr(5)},
+	} {
+		invalid.Exercise, invalid.Unit = "Plank", "lb"
+		w.Sets = []training.Set{invalid}
+		if err := db.Save(ctx, &w); err == nil {
+			t.Fatalf("accepted invalid timed set: %+v", invalid)
+		}
 	}
 }

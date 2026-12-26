@@ -44,8 +44,22 @@ func (s *Store) Save(ctx context.Context, w *training.Workout) error {
 	}
 	defer tx.Rollback()
 	q := queries.New(tx)
+	if w.SourcePlanID != nil {
+		// Claim the plan in the same transaction as its workout and sets.
+		result, err := q.ConsumeStrengthPlan(ctx, *w.SourcePlanID)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return sql.ErrNoRows
+		}
+	}
 	if w.ID == 0 {
-		result, err := q.CreateWorkout(ctx, queries.CreateWorkoutParams{Date: w.Date, Title: w.Title, GarminActivityID: nullableID(w.GarminActivityID)})
+		result, err := q.CreateWorkout(ctx, queries.CreateWorkoutParams{Date: w.Date, Title: w.Title, Notes: w.Notes, GarminActivityID: nullableID(w.GarminActivityID)})
 		if err != nil {
 			return err
 		}
@@ -54,7 +68,7 @@ func (s *Store) Save(ctx context.Context, w *training.Workout) error {
 			return err
 		}
 	} else {
-		result, err := q.UpdateWorkout(ctx, queries.UpdateWorkoutParams{ID: w.ID, Date: w.Date, Title: w.Title, GarminActivityID: nullableID(w.GarminActivityID)})
+		result, err := q.UpdateWorkout(ctx, queries.UpdateWorkoutParams{ID: w.ID, Date: w.Date, Title: w.Title, Notes: w.Notes, GarminActivityID: nullableID(w.GarminActivityID)})
 		if err != nil {
 			return err
 		}
@@ -70,14 +84,18 @@ func (s *Store) Save(ctx context.Context, w *training.Workout) error {
 		}
 	}
 	for i, set := range w.Sets {
-		if err = q.AddSet(ctx, queries.AddSetParams{WorkoutID: w.ID, Position: int64(i), Exercise: set.Exercise, Reps: nullableInt(set.Reps), Rir: nullableInt(set.RIR), Weight: nullable(set.Weight), Unit: set.Unit, Completed: boolInt(*set.Completed), ExerciseID: nullableString(set.ExerciseID)}); err != nil {
+		if err = q.AddSet(ctx, queries.AddSetParams{WorkoutID: w.ID, Position: int64(i), Exercise: set.Exercise, Reps: nullableInt(set.Reps), DurationSeconds: nullableInt(set.DurationSeconds), Rir: nullableInt(set.RIR), Weight: nullable(set.Weight), Unit: set.Unit, Completed: boolInt(*set.Completed), ExerciseID: nullableString(set.ExerciseID)}); err != nil {
 			return err
 		}
 	}
 	if err = reconcileStrength(ctx, q); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	w.SourcePlanID = nil
+	return nil
 }
 func (s *Store) List(ctx context.Context, from, to string) ([]training.Workout, error) {
 	rows, err := queries.New(s.db).ListWorkoutSets(ctx, queries.ListWorkoutSetsParams{Date: from, Date_2: to})
@@ -88,11 +106,11 @@ func (s *Store) List(ctx context.Context, from, to string) ([]training.Workout, 
 	var last int64
 	for _, row := range rows {
 		if len(out) == 0 || row.ID != last {
-			out = append(out, training.Workout{ID: row.ID, Date: row.Date, Title: row.Title, GarminActivityID: optionalID(row.GarminActivityID), Sets: []training.Set{}})
+			out = append(out, training.Workout{ID: row.ID, Date: row.Date, Title: row.Title, Notes: row.Notes, GarminActivityID: optionalID(row.GarminActivityID), Sets: []training.Set{}})
 			last = row.ID
 		}
 		if row.Exercise.Valid {
-			out[len(out)-1].Sets = append(out[len(out)-1].Sets, training.Set{Exercise: row.Exercise.String, ExerciseID: optionalString(row.ExerciseID), Reps: optionalInt(row.Reps), RIR: optionalInt(row.Rir), Weight: optional(row.Weight), Unit: row.Unit.String, Completed: optionalBool(row.Completed)})
+			out[len(out)-1].Sets = append(out[len(out)-1].Sets, training.Set{Exercise: row.Exercise.String, ExerciseID: optionalString(row.ExerciseID), Reps: optionalInt(row.Reps), DurationSeconds: optionalInt(row.DurationSeconds), RIR: optionalInt(row.Rir), Weight: optional(row.Weight), Unit: row.Unit.String, Completed: optionalBool(row.Completed)})
 		}
 	}
 	return out, nil

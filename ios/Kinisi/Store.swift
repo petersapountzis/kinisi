@@ -151,9 +151,13 @@ enum Credentials {
         activeID = Int(workout.id)
         UserDefaults.standard.set(activeID, forKey: "activeWorkoutID")
         UserDefaults.standard.set(true, forKey: "editorOpen")
+        RestTimer.shared.show(workout)
     }
     func closeEditor(_ id: Int64) {
-        if Int64(activeID) == id { UserDefaults.standard.set(false, forKey: "editorOpen") }
+        if Int64(activeID) == id {
+            UserDefaults.standard.set(false, forKey: "editorOpen")
+            RestTimer.shared.finish()
+        }
     }
     func endSession(_ id: Int64) {
         guard id == Int64(activeID) else { return }
@@ -230,6 +234,7 @@ enum Credentials {
         // Invalidate reads started before this write. Refresh the forecast and
         // Garmin matches once when leaving the editor, not on every keystroke.
         generation += 1
+        if let source = workout.sourcePlanId { plans.removeAll { $0.id == source } }
         if let suggestion { accepted[saved.id] = suggestion }
         suggestions.removeAll { $0.date == saved.date || $0.date == suggestion?.date }
         workouts = (workouts.filter { $0.id != saved.id } + [saved]).sorted {

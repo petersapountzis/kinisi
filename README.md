@@ -9,10 +9,12 @@ Kinisi is an experimental iPhone training log for people who lift and run. Plan 
 ## Training with Kinisi
 
 - **Plan around your routine.** Set weekly goals for lifts, runs or mileage. Kinisi looks for patterns in your history and suggests sessions you can review before starting.
+- **Plan a lift.** Add exercises and set targets to a strength plan. Start it from the plan to bring the exercises and notes into today’s workout. Sets start unchecked.
 - **Move a session.** In Training, press and hold a saved plan or unstarted lift in the sessions list. Drop it on another day in the list or the weekly chart to save the new date.
-- **Log between sets.** Copy the first set, adjust the weight and reps, and mark it complete. Record how many reps you had left in reserve or start a rest timer.
+- **Log between sets.** Choose reps or seconds for each exercise. Copy the first or last set to unfinished sets, or tap the minus button to remove one. Each completed rep set has its own optional reps-in-reserve (RIR) rating.
+- **Train from the Lock Screen.** With Live Activities enabled, see the upcoming set and rest countdown. After a set, tap Log set to open Kinisi, enter the final rep count and save the completed set. Save & close leaves an unfinished workout available to resume today.
 - **Review your progress.** Pick a lift to chart your estimated one-rep max and review personal records. Connect Garmin, Fitbit or WHOOP to bring in runs and compare distance, pace and heart rate.
-- **Explore a run.** Tap a miniature route below the Week chart. Replay the trace, scrub through the recording or switch to a street map. Kinisi downloads FIT recordings for visible Garmin runs in Week and when opening a run, keeping routes in memory only. Maps require internet access, a connected Garmin account and a recording with GPS points.
+- **Explore a run.** Tap a miniature route below the Week chart. Replay the route or scrub through the recording on a street map. Kinisi downloads FIT recordings for visible Garmin runs in Week and when opening a run, keeping routes in memory only. Maps require internet access, a connected Garmin account and a recording with GPS points.
 
 ## How it works
 

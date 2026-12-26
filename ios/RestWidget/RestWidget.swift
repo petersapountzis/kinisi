@@ -8,39 +8,54 @@ struct RestWidget: Widget {
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RestAttributes.self) { context in
-            HStack(spacing: 14) {
-                Image(systemName: "timer").font(.title).foregroundStyle(iris)
-                VStack(alignment: .leading) {
-                    Text("kinisi").font(.title3.bold()).tracking(-0.7)
-                    Text(context.isStale ? "Ready for the next set" : "Between sets")
-                        .font(.subheadline).foregroundStyle(iris)
-                }
-                Spacer()
-                countdown(context).font(.largeTitle.bold()).frame(width: 110)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("kinisi  ·  Up next", systemImage: "dumbbell.fill")
+                    Spacer()
+                    if let rest = context.state.rest, !context.isStale {
+                        Text("Rest")
+                        Text(timerInterval: rest).monospacedDigit().frame(width: 58)
+                    }
+                }.font(.subheadline.bold()).foregroundStyle(iris)
+                upcoming(context.state.next)
             }
-            .padding(20).foregroundStyle(.white)
+            .padding(16).foregroundStyle(.white)
             .activityBackgroundTint(Color(red: 0.09, green: 0.08, blue: 0.12))
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Label("kinisi", systemImage: "timer").foregroundStyle(iris) }
-                DynamicIslandExpandedRegion(.trailing) { countdown(context).frame(width: 80) }
-                DynamicIslandExpandedRegion(.bottom) {
-                    if context.isStale { Text("Ready for the next set") }
-                    else { ProgressView(timerInterval: context.state.start...context.state.end, countsDown: true) { Text("Rest") } currentValueLabel: { EmptyView() }.tint(iris) }
-                }
+                DynamicIslandExpandedRegion(.leading) { Label("Up next", systemImage: "dumbbell.fill").foregroundStyle(iris) }
+                DynamicIslandExpandedRegion(.trailing) { indicator(context) }
+                DynamicIslandExpandedRegion(.bottom) { upcoming(context.state.next) }
             } compactLeading: {
-                Image(systemName: "timer").foregroundStyle(iris)
+                Image(systemName: "dumbbell.fill").foregroundStyle(iris)
             } compactTrailing: {
-                countdown(context).frame(width: 54)
+                indicator(context)
             } minimal: {
-                if context.isStale { Image(systemName: "checkmark") }
-                else { ProgressView(timerInterval: context.state.start...context.state.end, countsDown: true).progressViewStyle(.circular).labelsHidden().tint(iris) }
+                if let rest = context.state.rest, !context.isStale {
+                    ProgressView(timerInterval: rest, countsDown: true).progressViewStyle(.circular).labelsHidden().tint(iris)
+                } else { Image(systemName: "dumbbell.fill").foregroundStyle(iris) }
             }
         }
     }
 
-    @ViewBuilder func countdown(_ context: ActivityViewContext<RestAttributes>) -> some View {
-        if context.isStale { Image(systemName: "checkmark.circle.fill").foregroundStyle(iris) }
-        else { Text(timerInterval: context.state.start...context.state.end).monospacedDigit().multilineTextAlignment(.trailing) }
+    private func upcoming(_ next: UpcomingSet) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(next.exercise).font(.headline).lineLimit(2)
+                Text(next.target).font(.subheadline.monospacedDigit()).foregroundStyle(iris)
+            }
+            Spacer()
+            if next.seconds == nil {
+                Button(intent: LogSetIntent(key: next.key)) {
+                    Text("Log set").font(.subheadline.bold()).frame(minHeight: 32)
+                }.buttonStyle(.borderedProminent).tint(iris).foregroundStyle(.black)
+            }
+        }
+    }
+
+    @ViewBuilder private func indicator(_ context: ActivityViewContext<RestAttributes>) -> some View {
+        if let rest = context.state.rest, !context.isStale {
+            Text(timerInterval: rest).monospacedDigit().multilineTextAlignment(.trailing).frame(width: 54)
+        } else { Text("Set \(context.state.next.number)").font(.caption.bold()) }
     }
 }

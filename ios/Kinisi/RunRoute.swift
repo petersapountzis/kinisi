@@ -12,12 +12,11 @@ private struct Fix: Decodable {
     var coordinate: CLLocationCoordinate2D { .init(latitude: lat, longitude: lon) }
 }
 
-// Use the same projection for the session thumbnail and the full print.
 // Normalize both axes together so the drawing preserves the route's aspect.
 private struct Track {
     let lines: [MapPolyline]
     let fixes: [Fix]
-    let points: [CGPoint]
+    let start: CGPoint
     let outline: Path
     let bounds: CGRect
 
@@ -25,19 +24,19 @@ private struct Track {
         lines = segments.map { MapPolyline(coordinates: $0.map(\.coordinate)) }
         fixes = segments.flatMap { $0 }
         var path = Path()
-        var vertices = [CGPoint]()
+        var first: CGPoint?
         let world = MKMapRect.world.width
         for segment in segments {
             for (i, fix) in segment.enumerated() {
                 let map = MKMapPoint(fix.coordinate)
                 var x = map.x
-                if let last = vertices.last { x += ((last.x - x) / world).rounded() * world }
+                if let last = path.currentPoint { x += ((last.x - x) / world).rounded() * world }
                 let point = CGPoint(x: x, y: map.y)
-                vertices.append(point)
+                if first == nil { first = point }
                 if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
         }
-        points = vertices
+        start = first ?? .zero
         outline = path
         bounds = path.boundingRect
     }
@@ -93,35 +92,20 @@ private let apricot = Color(red: 1, green: 0.64, blue: 0.39)
 private let lilac = Color(red: 0.68, green: 0.68, blue: 1)
 private let midnight = Color(red: 0.08, green: 0.09, blue: 0.21)
 
-private struct RoutePrint: View {
+private struct RouteThumbnail: View {
     let track: Track
-    var cursor: Int? = nil
 
     var body: some View {
         Canvas { context, size in
-            let mini = cursor == nil
-            let transform = track.transform(in: size, inset: mini ? 7 : 29)
+            let transform = track.transform(in: size, inset: 7)
             let path = track.outline.applying(transform)
-            let width: CGFloat = mini ? 2.5 : 5
+            let width: CGFloat = 2.5
             let style = StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)
-            if !mini {
-                var dots = Path()
-                for x in stride(from: 12.0, to: size.width, by: 18) {
-                    for y in stride(from: 12.0, to: size.height, by: 18) {
-                        dots.addEllipse(in: CGRect(x: x, y: y, width: 1.6, height: 1.6))
-                    }
-                }
-                context.fill(dots, with: .color(.white.opacity(0.21)))
-                for i in 1...3 {
-                    let echo = path.applying(.init(translationX: CGFloat(i * 3), y: CGFloat(i * 4)))
-                    context.stroke(echo, with: .color(lilac.opacity(0.38 / Double(i))), lineWidth: 1)
-                }
-            }
             context.stroke(path, with: .linearGradient(Gradient(colors: [apricot, .pink, lilac]),
                            startPoint: .init(x: 0, y: size.height), endPoint: .init(x: size.width, y: 0)), style: style)
-            let p = track.points[cursor ?? 0].applying(transform)
+            let p = track.start.applying(transform)
             let dot = Path(ellipseIn: CGRect(x: p.x, y: p.y, width: 0, height: 0).insetBy(dx: -width, dy: -width))
-            context.stroke(dot, with: .color(midnight), lineWidth: mini ? 2 : 5)
+            context.stroke(dot, with: .color(midnight), lineWidth: 2)
             context.fill(dot, with: .color(.white))
         }
         .background(LinearGradient(colors: [midnight, Color(red: 0.18, green: 0.15, blue: 0.36)],
@@ -146,8 +130,8 @@ struct RunRoute: View {
         Group {
             if miniature {
                 Group {
-                    if let track = entry.track, track.points.count > 1 {
-                        RoutePrint(track: track)
+                    if let track = entry.track, track.fixes.count > 1 {
+                        RouteThumbnail(track: track)
                     } else {
                         Image(systemName: "figure.run").foregroundStyle(Color.gold)
                             .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.panel)
@@ -156,7 +140,7 @@ struct RunRoute: View {
                 .frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 15))
                 .accessibilityHidden(true)
             } else if let track = entry.track {
-                if track.points.count > 1 { RouteMap(track: track) }
+                if track.fixes.count > 1 { RouteMap(track: track) }
                 else { Label("No GPS track recorded", systemImage: "location.slash") }
             } else if let message = entry.message {
                 HStack {
@@ -182,7 +166,6 @@ struct RunRoute: View {
 private struct RouteMap: View {
     let track: Track
     @State private var index = 0.0
-    @State private var showMap = false
     @State private var playing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -213,18 +196,10 @@ private struct RouteMap: View {
         let end = Double(track.fixes.count - 1)
         let elapsed = Duration.seconds(track.fixes[current].seconds).formatted(.time(pattern: .hourMinuteSecond))
         VStack(spacing: 8) {
-            HStack {
-                Text("Route").font(.headline).foregroundStyle(Color.ink)
-                Spacer()
-                Picker("View", selection: $showMap) {
-                    Text("Trace").tag(false)
-                    Text("Map").tag(true)
-                }.pickerStyle(.segmented).frame(maxWidth: 175)
-            }.padding(.bottom, 4)
-            Group {
-                if showMap { streets(track.fixes[current]) }
-                else { RoutePrint(track: track, cursor: current) }
-            }.frame(height: 258).clipShape(RoundedRectangle(cornerRadius: 22))
+            Text("Route").font(.headline).foregroundStyle(Color.ink)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 4)
+            streets(track.fixes[current])
+                .frame(height: 258).clipShape(RoundedRectangle(cornerRadius: 22))
             HStack(spacing: 12) {
                 Button {
                     if index >= end { index = 0 }

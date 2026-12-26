@@ -1,0 +1,85 @@
+package mobile
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"testing"
+
+	"github.com/petersapountzis/kinisi/internal/training"
+)
+
+func TestStartMixedStrengthPlan(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "training.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	request := func(method, route, body string, out any) {
+		t.Helper()
+		result, err := db.Request(method, "/api/"+route, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(result), out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	encode := func(value any) string {
+		t.Helper()
+		data, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	const days = "?from=2026-12-26&to=2026-12-27"
+	var plan training.Plan
+	request("POST", "plans", `{"date":"2026-12-27","title":"Core","kind":"strength","status":"planned","notes":"Two rounds","sets":[
+        {"exercise":"Crunch","reps":8,"weight":0,"unit":"lb"},
+        {"exercise":"Plank","duration_seconds":45,"unit":"lb"}]}`, &plan)
+	var plans []training.Plan
+	request("GET", "plans"+days, "", &plans)
+	if len(plans) != 1 || len(plans[0].Sets) != 2 {
+		t.Fatalf("missing targets: %+v", plans)
+	}
+	for _, set := range plans[0].Sets {
+		if set.Completed == nil || *set.Completed {
+			t.Fatalf("target already done: %+v", set)
+		}
+	}
+	start := encode(training.Workout{Date: "2026-12-26", SourcePlanID: &plan.ID, Title: plan.Title, Notes: plan.Notes, Sets: plans[0].Sets})
+	var workout training.Workout
+	request("POST", "workouts", start, &workout)
+	if _, err := db.Request("POST", "/api/workouts", start); err == nil {
+		t.Fatal("started plan twice")
+	}
+	if len(workout.Sets) != 2 || workout.SourcePlanID != nil {
+		t.Fatalf("bad start: %+v", workout)
+	}
+	for i := range workout.Sets {
+		*workout.Sets[i].Completed = true
+	}
+	rir := 2
+	workout.Sets[0].RIR = &rir
+	request("PUT", fmt.Sprintf("workouts/%d", workout.ID), encode(workout), &workout)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	request("GET", "plans"+days, "", &plans)
+	var saved []training.Workout
+	request("GET", "workouts"+days, "", &saved)
+	if len(plans) != 0 || len(saved) != 1 || saved[0].Notes != "Two rounds" || len(saved[0].Sets) != 2 {
+		t.Fatalf("plans %+v workouts %+v", plans, saved)
+	}
+	rep, hold := saved[0].Sets[0], saved[0].Sets[1]
+	if rep.RIR == nil || *rep.RIR != 2 || hold.Reps != nil || hold.DurationSeconds == nil || *hold.DurationSeconds != 45 || !*hold.Completed {
+		t.Fatalf("lost logged data: %+v", saved)
+	}
+}

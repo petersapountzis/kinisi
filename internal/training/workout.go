@@ -10,15 +10,18 @@ import (
 )
 
 type Set struct {
-	Exercise   string   `json:"exercise"`
-	ExerciseID *string  `json:"exercise_id,omitempty"`
-	Reps       *int     `json:"reps"`
-	Weight     *float64 `json:"weight"`
-	Unit       string   `json:"unit"`
-	RIR        *int     `json:"rir,omitempty"`
-	Completed  *bool    `json:"completed,omitempty"`
+	Exercise        string   `json:"exercise"`
+	ExerciseID      *string  `json:"exercise_id,omitempty"`
+	DurationSeconds *int     `json:"duration_seconds,omitempty"`
+	Reps            *int     `json:"reps"`
+	Weight          *float64 `json:"weight"`
+	Unit            string   `json:"unit"`
+	RIR             *int     `json:"rir,omitempty"`
+	Completed       *bool    `json:"completed,omitempty"`
 }
 type Workout struct {
+	SourcePlanID     *int64 `json:"source_plan_id,omitempty"`
+	Notes            string `json:"notes,omitempty"`
 	ID               int64  `json:"id"`
 	Date             string `json:"date"`
 	Title            string `json:"title"`
@@ -28,6 +31,13 @@ type Workout struct {
 
 func (w *Workout) Validate() error {
 	w.Title = strings.TrimSpace(w.Title)
+	if w.SourcePlanID != nil && (w.ID != 0 || *w.SourcePlanID <= 0 || len(w.Sets) == 0) {
+		return errors.New("start a strength plan with at least one set in a new workout")
+	}
+	w.Notes = strings.TrimSpace(w.Notes)
+	if len(w.Notes) > 10000 {
+		return errors.New("notes are too long")
+	}
 	if w.GarminActivityID != nil && *w.GarminActivityID <= 0 {
 		return errors.New("invalid Garmin activity")
 	}
@@ -63,11 +73,22 @@ func (w *Workout) Validate() error {
 		if s.RIR != nil && (*s.RIR < 0 || *s.RIR > 5) {
 			return errors.New("reps in reserve must be between 0 and 5")
 		}
-		if s.Completed == nil {
+		if seconds := s.DurationSeconds; seconds != nil {
+			if s.Reps != nil || s.RIR != nil {
+				return errors.New("timed sets cannot include reps or reps in reserve")
+			}
+			if *seconds < 0 || *seconds > 86400 || (*seconds == 0 && s.Completed != nil && *s.Completed) {
+				return errors.New("enter between 1 and 86,400 seconds for a completed set")
+			}
+			if s.Completed == nil {
+				completed := *seconds > 0
+				s.Completed = &completed
+			}
+		} else if s.Completed == nil {
 			completed := s.Reps != nil && s.Weight != nil
 			s.Completed = &completed
 		}
-		if *s.Completed && (s.Reps == nil || s.Weight == nil) {
+		if *s.Completed && s.DurationSeconds == nil && (s.Reps == nil || s.Weight == nil) {
 			return errors.New("completed sets need reps and weight")
 		}
 		if s.Unit != "lb" && s.Unit != "kg" {
