@@ -1,11 +1,16 @@
 package mobile
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/petersapountzis/kinisi/internal/training"
 )
 
 func TestRestore(t *testing.T) {
@@ -126,4 +131,56 @@ func TestRestore(t *testing.T) {
 	}
 	check(e, "Legacy")
 	exec(legacy, "INSERT INTO workouts VALUES(2,'2026-01-02','Still legacy')")
+}
+
+// SyncProvider and Request both hold a read lock for their entire operation.
+// A write completing under that lock must make it into the recovery snapshot.
+func TestRestoreWaitsForPendingOperation(t *testing.T) {
+	dir := t.TempDir()
+	e, err := Open(filepath.Join(dir, "live.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	backup := filepath.Join(dir, "empty.db")
+	recovery := filepath.Join(dir, "recovery.db")
+	if err = e.Export(backup); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.StageRestore(backup); err != nil {
+		t.Fatal(err)
+	}
+
+	e.mu.RLock()
+	done := make(chan error, 1)
+	go func() { done <- e.Restore(recovery) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for e.mu.TryRLock() {
+		e.mu.RUnlock()
+		if time.Now().After(deadline) {
+			e.mu.RUnlock()
+			t.Fatal("restore never waited for pending operation")
+		}
+		runtime.Gosched()
+	}
+	err = e.db.Save(context.Background(), &training.Workout{Date: "2026-01-02", Title: "Pending", Sets: []training.Set{{Exercise: "Bench", Unit: "lb"}}})
+	e.mu.RUnlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+	old, err := Open(recovery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	const route = "/api/workouts?from=2026-01-01&to=2026-12-31"
+	if body, err := old.Request("GET", route, ""); err != nil || !strings.Contains(body, "Pending") {
+		t.Fatalf("recovery: %s %v", body, err)
+	}
+	if body, err := e.Request("GET", route, ""); err != nil || strings.Contains(body, "Pending") {
+		t.Fatalf("restored: %s %v", body, err)
+	}
 }
