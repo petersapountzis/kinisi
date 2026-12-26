@@ -4,7 +4,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"io"
 
 	"github.com/petersapountzis/kinisi/internal/store/db"
 	"github.com/petersapountzis/kinisi/internal/store/db/queries"
@@ -219,20 +221,35 @@ func ValidateBackupReads(ctx context.Context, conn *sql.DB) error {
 	s := &Store{db: conn}
 	// Include all ISO dates and timestamps, even outside the app's display range.
 	const end = "\xff"
-	if _, err := s.List(ctx, "", end); err != nil {
+	if err := checkRecords(s.List(ctx, "", end)); err != nil {
 		return fmt.Errorf("unreadable workouts: %w", err)
 	}
-	if _, err := queries.New(conn).ListGarminActivities(ctx, queries.ListGarminActivitiesParams{StartedLocal_2: end}); err != nil {
+	if err := checkRecords(queries.New(conn).ListGarminActivities(ctx, queries.ListGarminActivitiesParams{StartedLocal_2: end})); err != nil {
 		return fmt.Errorf("unreadable activities: %w", err)
 	}
-	if _, err := s.Plans(ctx, "", end); err != nil {
+	if err := checkRecords(s.Plans(ctx, "", end)); err != nil {
 		return fmt.Errorf("unreadable plans: %w", err)
 	}
-	if _, err := s.Food(ctx, "", end); err != nil {
+	if err := checkRecords(s.Food(ctx, "", end)); err != nil {
 		return fmt.Errorf("unreadable food entries: %w", err)
 	}
 	if _, err := s.GarminSyncState(ctx); err != nil {
 		return fmt.Errorf("unreadable sync state: %w", err)
+	}
+	return nil
+}
+
+// SQLite REAL values can scan successfully as infinities, which the mobile
+// API cannot encode. Check one record at a time to bound the JSON buffer.
+func checkRecords[T any](records []T, err error) error {
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(io.Discard)
+	for i := range records {
+		if err := enc.Encode(&records[i]); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -50,9 +50,12 @@ func TestRestore(t *testing.T) {
 	}
 	exec(live, "UPDATE workouts SET title='Recent'; DELETE FROM planned_sessions; DELETE FROM garmin_activities")
 	for name, mutation := range map[string]string{
-		"invalid reps":     "INSERT INTO sets(workout_id,position,exercise,reps,unit) SELECT id,0,'Squat','oops','lb' FROM workouts",
-		"invalid targets":  "UPDATE planned_sessions SET targets='oops'",
-		"invalid distance": "UPDATE garmin_activities SET distance_m='oops'",
+		"invalid reps":             "INSERT INTO sets(workout_id,position,exercise,reps,unit) SELECT id,0,'Squat','oops','lb' FROM workouts",
+		"invalid targets":          "UPDATE planned_sessions SET targets='oops'",
+		"invalid distance":         "UPDATE garmin_activities SET distance_m='oops'",
+		"infinite distance":        "UPDATE garmin_activities SET distance_m=1e999",
+		"negative infinite weight": "INSERT INTO sets(workout_id,position,exercise,reps,weight,unit) SELECT id,0,'Squat',5,-1e999,'lb' FROM workouts",
+		"infinite protein":         "INSERT INTO food_entries(date,description,protein_g) VALUES('2026-01-02','Lunch',1e999)",
 	} {
 		t.Run(name, func(t *testing.T) {
 			bad := filepath.Join(t.TempDir(), "bad.db")
