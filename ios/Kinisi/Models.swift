@@ -127,6 +127,16 @@ struct WorkoutSessions {
         workouts.first { activeID > 0 && $0.id == activeID && canResume($0) }
     }
 
+    func restoreEditor(in workouts: [Workout]) -> Workout? {
+        guard defaults.bool(forKey: "editorOpen") else { return nil }
+        guard let workout = active(in: workouts) else {
+            defaults.set(false, forKey: "editorOpen")
+            finishRest()
+            return nil
+        }
+        return workout
+    }
+
     func spotlight(today: [Workout]) -> Workout? {
         active(in: today) ?? today.first(where: canResume)
     }
@@ -144,7 +154,8 @@ struct WorkoutSessions {
     }
 
     func closeEditor(_ id: Int64) {
-        guard activeID == id, id > 0 else { return }
+        // A completed first save can start rest without claiming the resume ID.
+        guard activeID == 0 || activeID == id || !defaults.bool(forKey: "editorOpen") else { return }
         defaults.set(false, forKey: "editorOpen")
         finishRest()
     }
