@@ -60,6 +60,13 @@ struct WorkoutSetTests {
         cancelled.cancel()
         cancelled.refresh(at: now + .seconds(90))
         precondition(!cancelled.complete(&rows) && rows[0].reps == "30")
+        var paused = SetCountdown(rows[0], at: now)!
+        paused.pause(at: now + .milliseconds(2700))
+        paused.stop(at: now + .seconds(60))
+        precondition(paused.seconds == "2")
+        paused.cancel()
+        precondition(!paused.complete(&rows) && !rows[0].completed)
+
         var expired = SetCountdown(rows[0], at: now)!
         expired.refresh(at: now + .seconds(90))
         precondition(expired.seconds == "30" && !rows[0].completed)
