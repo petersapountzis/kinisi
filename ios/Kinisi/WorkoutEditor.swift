@@ -1,4 +1,77 @@
 import SwiftUI
+// ContinuousClock advances during device sleep. UI ticks only redraw the countdown.
+struct SetCountdown: Identifiable {
+    typealias Instant = ContinuousClock.Instant
+    enum Phase {
+        case running(Instant)
+        case paused(Duration)
+        case review
+        case ended
+    }
+
+    let id: UUID
+    let target: Int
+    private(set) var phase: Phase
+    var seconds = ""
+
+    init?(_ row: DraftSet, at now: Instant) {
+        guard row.timed, !row.completed, row.validCount, let count = row.count else { return nil }
+        id = row.id
+        target = count
+        phase = .running(now + .seconds(count))
+    }
+
+    func remaining(at now: Instant) -> Int {
+        let duration: Duration
+        switch phase {
+        case .running(let deadline): duration = max(.zero, now.duration(to: deadline))
+        case .paused(let left): duration = left
+        default: return 0
+        }
+        let parts = duration.components
+        return Int(parts.seconds) + (parts.attoseconds > 0 ? 1 : 0)
+    }
+
+    mutating func refresh(at now: Instant) {
+        if case .running(let deadline) = phase, now >= deadline { stop(at: now) }
+    }
+
+    mutating func pause(at now: Instant) {
+        refresh(at: now)
+        guard case .running(let deadline) = phase else { return }
+        phase = .paused(now.duration(to: deadline))
+    }
+
+    mutating func resume(at now: Instant) {
+        guard case .paused(let left) = phase else { return }
+        phase = .running(now + left)
+    }
+
+    mutating func stop(at now: Instant) {
+        switch phase {
+        case .running, .paused:
+            seconds = String(target - remaining(at: now))
+            phase = .review
+        default: break
+        }
+    }
+
+    mutating func cancel() { phase = .ended }
+
+    mutating func complete(_ rows: inout [DraftSet]) -> Bool {
+        guard case .review = phase, let index = rows.firstIndex(where: { $0.id == id }),
+              rows[index].timed, !rows[index].completed else { return false }
+        var result = rows[index]
+        result.reps = seconds
+        guard result.canFinish else { return false }
+        result.rir = nil
+        result.completed = true
+        rows[index] = result
+        phase = .ended
+        return true
+    }
+}
+
 
 // Keep partial keyboard input intact until the user saves (including a trailing decimal).
 struct DraftSet: Identifiable, Equatable {

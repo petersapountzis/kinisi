@@ -33,6 +33,41 @@ struct WorkoutSetTests {
         precondition(DraftMove.make(sets, suggestion: nil)[0].sets == plank.sets)
         plank.rows[1].reps = "86401"
         precondition(!plank.rows[1].valid)
+        let now = ContinuousClock.now
+        var rows = [DraftSet(reps: "30", timed: true, weight: "12", unit: "kg"),
+                    DraftSet(reps: "30", timed: true)]
+        for invalid in [DraftSet(reps: "30"), DraftSet(timed: true), DraftSet(reps: "0", timed: true),
+                        DraftSet(reps: "86401", timed: true), DraftSet(reps: "1", timed: true, completed: true)] {
+            precondition(SetCountdown(invalid, at: now) == nil)
+        }
+        var timer = SetCountdown(rows[0], at: now)!
+        precondition(!timer.complete(&rows))
+        timer.pause(at: now + .milliseconds(5500))
+        timer.refresh(at: now + .seconds(60))
+        precondition(timer.remaining(at: now + .seconds(60)) == 25)
+        timer.resume(at: now + .seconds(60))
+        timer.stop(at: now + .milliseconds(62500))
+        precondition(timer.seconds == "8" && !rows[0].completed)
+        timer.seconds = "0"
+        precondition(!timer.complete(&rows))
+        timer.seconds = "9"
+        rows.swapAt(0, 1)
+        precondition(timer.complete(&rows) && !timer.complete(&rows))
+        precondition(rows[1].completed && rows[1].reps == "9" && rows[1].weight == "12"
+                     && rows[1].unit == "kg" && rows[1].rir == nil && !rows[0].completed)
+
+        var cancelled = SetCountdown(rows[0], at: now)!
+        cancelled.cancel()
+        cancelled.refresh(at: now + .seconds(90))
+        precondition(!cancelled.complete(&rows) && rows[0].reps == "30")
+        var expired = SetCountdown(rows[0], at: now)!
+        expired.refresh(at: now + .seconds(90))
+        precondition(expired.seconds == "30" && !rows[0].completed)
+        expired.seconds = "29"
+        expired.refresh(at: now + .seconds(91))
+        var replacement = [rows[0].copyTargets()]
+        precondition(!expired.complete(&replacement))
+        precondition(expired.complete(&rows) && rows[0].reps == "29" && rows[0].weight.isEmpty)
         print("Workout set checks passed")
     }
 }
