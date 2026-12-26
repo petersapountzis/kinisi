@@ -55,6 +55,8 @@ struct Workout: Codable, Equatable, Identifiable {
     var date, title: String
     var garminActivityId: Int64? = nil
     var sets: [LiftSet] = []
+    var notes: String? = nil
+    var sourcePlanId: Int64? = nil
 }
 struct LiftSet: Codable, Equatable {
     var exercise: String
@@ -64,6 +66,7 @@ struct LiftSet: Codable, Equatable {
     var unit = "lb"
     var completed = false
     var rir: Int? = nil
+    var durationSeconds: Int? = nil
 }
 struct ActivityType: Codable, Equatable { var typeKey: String }
 struct Activity: Codable, Equatable, Identifiable {
@@ -77,6 +80,7 @@ struct Plan: Codable, Equatable, Identifiable {
     var id: Int64 = 0
     var date, title: String
     var kind = "strength", status = "planned", notes = ""
+    var sets: [LiftSet] = []
 }
 struct Muscle: Codable, Equatable { var id, name, role, group: String }
 struct Exercise: Codable, Equatable, Identifiable {

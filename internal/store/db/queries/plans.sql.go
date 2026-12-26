@@ -10,16 +10,25 @@ import (
 	"database/sql"
 )
 
+const consumeStrengthPlan = `-- name: ConsumeStrengthPlan :execresult
+DELETE FROM planned_sessions WHERE id = ? AND kind = 'strength' AND status = 'planned'
+`
+
+func (q *Queries) ConsumeStrengthPlan(ctx context.Context, id int64) (sql.Result, error) {
+	return q.db.ExecContext(ctx, consumeStrengthPlan, id)
+}
+
 const createPlan = `-- name: CreatePlan :execresult
-INSERT INTO planned_sessions (date, title, kind, status, notes) VALUES (?, ?, ?, ?, ?)
+INSERT INTO planned_sessions (date, title, kind, status, notes, targets) VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type CreatePlanParams struct {
-	Date   string `json:"date"`
-	Title  string `json:"title"`
-	Kind   string `json:"kind"`
-	Status string `json:"status"`
-	Notes  string `json:"notes"`
+	Date    string `json:"date"`
+	Title   string `json:"title"`
+	Kind    string `json:"kind"`
+	Status  string `json:"status"`
+	Notes   string `json:"notes"`
+	Targets string `json:"targets"`
 }
 
 func (q *Queries) CreatePlan(ctx context.Context, arg CreatePlanParams) (sql.Result, error) {
@@ -29,6 +38,7 @@ func (q *Queries) CreatePlan(ctx context.Context, arg CreatePlanParams) (sql.Res
 		arg.Kind,
 		arg.Status,
 		arg.Notes,
+		arg.Targets,
 	)
 }
 
@@ -41,7 +51,7 @@ func (q *Queries) DeletePlan(ctx context.Context, id int64) (sql.Result, error) 
 }
 
 const listPlans = `-- name: ListPlans :many
-SELECT id, date, title, kind, status, notes FROM planned_sessions WHERE date >= ? AND date <= ? ORDER BY date, id
+SELECT id, date, title, kind, status, notes, targets FROM planned_sessions WHERE date >= ? AND date <= ? ORDER BY date, id
 `
 
 type ListPlansParams struct {
@@ -65,6 +75,7 @@ func (q *Queries) ListPlans(ctx context.Context, arg ListPlansParams) ([]Planned
 			&i.Kind,
 			&i.Status,
 			&i.Notes,
+			&i.Targets,
 		); err != nil {
 			return nil, err
 		}
@@ -80,16 +91,17 @@ func (q *Queries) ListPlans(ctx context.Context, arg ListPlansParams) ([]Planned
 }
 
 const updatePlan = `-- name: UpdatePlan :execresult
-UPDATE planned_sessions SET date = ?, title = ?, kind = ?, status = ?, notes = ? WHERE id = ?
+UPDATE planned_sessions SET date = ?, title = ?, kind = ?, status = ?, notes = ?, targets = ? WHERE id = ?
 `
 
 type UpdatePlanParams struct {
-	Date   string `json:"date"`
-	Title  string `json:"title"`
-	Kind   string `json:"kind"`
-	Status string `json:"status"`
-	Notes  string `json:"notes"`
-	ID     int64  `json:"id"`
+	Date    string `json:"date"`
+	Title   string `json:"title"`
+	Kind    string `json:"kind"`
+	Status  string `json:"status"`
+	Notes   string `json:"notes"`
+	Targets string `json:"targets"`
+	ID      int64  `json:"id"`
 }
 
 func (q *Queries) UpdatePlan(ctx context.Context, arg UpdatePlanParams) (sql.Result, error) {
@@ -99,6 +111,7 @@ func (q *Queries) UpdatePlan(ctx context.Context, arg UpdatePlanParams) (sql.Res
 		arg.Kind,
 		arg.Status,
 		arg.Notes,
+		arg.Targets,
 		arg.ID,
 	)
 }

@@ -33,7 +33,7 @@ func planRoutes(mux *http.ServeMux, store Storage) {
 	})
 	save := func(w http.ResponseWriter, r *http.Request) {
 		var plan training.Plan
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 131072))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&plan); err != nil {
 			http.Error(w, "invalid plan", 400)

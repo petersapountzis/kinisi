@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/petersapountzis/kinisi/internal/training"
@@ -48,7 +49,7 @@ func TestReschedulePlanAcrossRestart(t *testing.T) {
 	if err := json.Unmarshal([]byte(result), &plans); err != nil {
 		t.Fatal(err)
 	}
-	if len(plans) != 1 || plans[0] != plan {
+	if len(plans) != 1 || !reflect.DeepEqual(plans[0], plan) {
 		t.Fatalf("unexpected plans after move: %s", result)
 	}
 }

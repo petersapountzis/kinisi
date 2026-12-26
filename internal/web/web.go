@@ -80,7 +80,7 @@ func HandlerWithCoach(store Storage, coach Suggester, syncers ...Syncer) http.Ha
 	})
 	save := func(w http.ResponseWriter, r *http.Request) {
 		var workout training.Workout
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 131072))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&workout); err != nil {
 			http.Error(w, "invalid workout", 400)

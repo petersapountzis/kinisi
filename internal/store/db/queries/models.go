@@ -41,25 +41,27 @@ type GarminSyncState struct {
 }
 
 type PlannedSession struct {
-	ID     int64  `json:"id"`
-	Date   string `json:"date"`
-	Title  string `json:"title"`
-	Kind   string `json:"kind"`
-	Status string `json:"status"`
-	Notes  string `json:"notes"`
+	ID      int64  `json:"id"`
+	Date    string `json:"date"`
+	Title   string `json:"title"`
+	Kind    string `json:"kind"`
+	Status  string `json:"status"`
+	Notes   string `json:"notes"`
+	Targets string `json:"targets"`
 }
 
 type Set struct {
-	ID         int64           `json:"id"`
-	WorkoutID  int64           `json:"workout_id"`
-	Position   int64           `json:"position"`
-	Exercise   string          `json:"exercise"`
-	Reps       sql.NullInt64   `json:"reps"`
-	Weight     sql.NullFloat64 `json:"weight"`
-	Unit       string          `json:"unit"`
-	ExerciseID sql.NullString  `json:"exercise_id"`
-	Completed  int64           `json:"completed"`
-	Rir        sql.NullInt64   `json:"rir"`
+	ID              int64           `json:"id"`
+	WorkoutID       int64           `json:"workout_id"`
+	Position        int64           `json:"position"`
+	Exercise        string          `json:"exercise"`
+	Reps            sql.NullInt64   `json:"reps"`
+	Weight          sql.NullFloat64 `json:"weight"`
+	Unit            string          `json:"unit"`
+	ExerciseID      sql.NullString  `json:"exercise_id"`
+	Completed       int64           `json:"completed"`
+	Rir             sql.NullInt64   `json:"rir"`
+	DurationSeconds sql.NullInt64   `json:"duration_seconds"`
 }
 
 type Workout struct {
@@ -67,4 +69,5 @@ type Workout struct {
 	Date             string        `json:"date"`
 	Title            string        `json:"title"`
 	GarminActivityID sql.NullInt64 `json:"garmin_activity_id"`
+	Notes            string        `json:"notes"`
 }

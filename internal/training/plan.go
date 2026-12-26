@@ -8,6 +8,7 @@ import (
 
 // Plan is distinct from a completed workout or imported activity.
 type Plan struct {
+	Sets   []Set  `json:"sets"`
 	ID     int64  `json:"id"`
 	Date   string `json:"date"`
 	Title  string `json:"title"`
@@ -34,5 +35,16 @@ func (p *Plan) Validate() error {
 	if len(p.Notes) > 10000 {
 		return errors.New("notes are too long")
 	}
-	return nil
+	if p.Kind != "strength" && len(p.Sets) > 0 {
+		return errors.New("only strength plans can have sets")
+	}
+	if p.Sets == nil {
+		p.Sets = []Set{}
+	}
+	// A prescribed load and rep count never count as completed work.
+	for i := range p.Sets {
+		p.Sets[i].Completed = new(bool)
+		p.Sets[i].RIR = nil
+	}
+	return (&Workout{Date: p.Date, Title: p.Title, Sets: p.Sets}).Validate()
 }

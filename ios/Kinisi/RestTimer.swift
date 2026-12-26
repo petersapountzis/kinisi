@@ -8,6 +8,33 @@ final class RestTimer: ObservableObject {
     private var expiry: Task<Void, Never>?
     private let defaults = UserDefaults.standard
 
+    private var upcoming: UpcomingSet?
+    private var rest: ClosedRange<Date>?
+    private var update: Task<Void, Never>?
+    // Keep the request until the resumed editor is ready after a cold launch.
+    @Published var logRequest: String?
+
+    func show(_ workout: Workout) {
+        upcoming = workout.upcomingSet
+        publish()
+    }
+
+    private func publish() {
+        guard let upcoming, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let state = RestAttributes.ContentState(next: upcoming, rest: rest)
+        let content = ActivityContent(state: state, staleDate: deadline)
+        if let existing = ActivityKit.Activity<RestAttributes>.activities.first(where: { $0.activityState == .active || $0.activityState == .stale }) {
+            let previous = update
+            update = Task {
+                await previous?.value
+                await existing.update(content)
+            }
+        } else {
+            do { _ = try ActivityKit.Activity.request(attributes: RestAttributes(), content: content) }
+            catch { print("Workout Live Activity unavailable: \(error.localizedDescription)") }
+        }
+    }
+
     private init() {
         if let end = defaults.object(forKey: "restEnd") as? Date, end > Date() {
             schedule(end)
@@ -33,15 +60,8 @@ final class RestTimer: ObservableObject {
         expiry?.cancel()
         defaults.set(end, forKey: "restEnd")
         deadline = end
-        if ActivityAuthorizationInfo().areActivitiesEnabled {
-            let content = ActivityContent(state: RestAttributes.ContentState(start: now, end: end), staleDate: end)
-            if let existing = ActivityKit.Activity<RestAttributes>.activities.first(where: { $0.activityState == .active || $0.activityState == .stale }) {
-                Task { await existing.update(content) }
-            } else {
-                do { _ = try ActivityKit.Activity.request(attributes: RestAttributes(), content: content) }
-                catch { print("Rest Live Activity unavailable: \(error.localizedDescription)") }
-            }
-        }
+        rest = now...end
+        publish()
         expiry = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(end.timeIntervalSinceNow)) }
             catch { return }
@@ -57,6 +77,14 @@ final class RestTimer: ObservableObject {
         expiry?.cancel()
         defaults.removeObject(forKey: "restEnd")
         deadline = nil
+        rest = nil
+        publish()
+    }
+
+    func finish() {
+        logRequest = nil
+        upcoming = nil
+        stop()
         for activity in ActivityKit.Activity<RestAttributes>.activities {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
         }
