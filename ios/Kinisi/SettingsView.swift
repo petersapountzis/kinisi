@@ -116,6 +116,7 @@ private struct ProfileName: View {
 }
 
 struct WelcomeView: View {
+    @EnvironmentObject var store: KinisiStore
     let finish: () -> Void
     @State private var step = 0
     @State private var key = ""
@@ -191,7 +192,7 @@ struct WelcomeView: View {
             Button {
                 if step < 2 { step += 1; return }
                 if !connected && !trimmed.isEmpty {
-                    do { try Credentials.save(trimmed, provider: provider) }
+                    do { try store.saveCredential(trimmed, provider: provider) }
                     catch { self.error = error.localizedDescription; return }
                 }
                 finish()
@@ -228,7 +229,7 @@ private struct ActivityConnection: View {
             Button(key.isEmpty ? "Sync now" : "Save and sync") {
                 do {
                     if !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        try Credentials.save(key.trimmingCharacters(in:.whitespacesAndNewlines), provider: provider)
+                        try store.saveCredential(key.trimmingCharacters(in:.whitespacesAndNewlines), provider: provider)
                         key = ""
                         configured = Credentials.load() != nil
                     }
@@ -238,15 +239,15 @@ private struct ActivityConnection: View {
             if configured {
                 Button("Disconnect \(provider)",role:.destructive) {
                     do {
-                        try Credentials.save("", provider: provider)
+                        try store.saveCredential("", provider: provider)
                         configured = false
-                        store.syncMessage = ""
                         key = ""
                     } catch { self.error = error.localizedDescription }
-                }.disabled(store.syncing)
+                }
+                LabeledContent("Last successful sync", value: store.activitySync.lastSuccess?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
             }
             if store.syncing { ProgressView("Syncing…") }
-            else if !store.syncMessage.isEmpty { Text(store.syncMessage).font(.footnote) }
+            else if configured, let message = store.activitySync.message { Text(message).font(.footnote) }
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
         } header: {
             Text(configured ? provider : "Activity sync")

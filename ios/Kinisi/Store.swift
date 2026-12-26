@@ -1,4 +1,5 @@
 import Foundation
+import BackgroundTasks
 import Mobile
 import Security
 import SwiftUI
@@ -41,10 +42,13 @@ private actor Database {
         catch { throw NSError(domain: "Kinisi", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not read \(route.split(separator: "?").first ?? "data"). \(error)"]) }
     }
 
-    func sync(provider: String, key: String) async throws {
-        let db = try open()
-        // Engine.Sync is independently synchronized. Reads and edits stay available during downloads.
-        try await Task.detached(priority: .utility) { try db.syncProvider(provider, key: key) }.value
+    func sync(provider: String, key: String) async -> String {
+        guard let request = try? open().newRefresh() else { return "failed" }
+        return await withTaskCancellationHandler {
+            await Task.detached(priority: .utility) { request.run(provider, key: key) }.value
+        } onCancel: {
+            request.cancel()
+        }
     }
 
     func export() throws -> URL {
@@ -62,17 +66,24 @@ enum Credentials {
     static var query: [String:Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Bundle.main.bundleIdentifier ?? "Kinisi", kSecAttrAccount as String:"Garmin"]
     }
-    static func load() -> (provider: String, key: String)? {
+    typealias Connection = (provider: String, key: String, id: String)
+    static func load() -> Connection? { try? read() }
+
+    static func read() throws -> Connection? {
         var q = query
         q[kSecReturnData as String] = true
         var value: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess, let data = value as? Data else { return nil }
+        let result = SecItemCopyMatching(q as CFDictionary, &value)
+        if result == errSecItemNotFound { return nil }
+        guard result == errSecSuccess, let data = value as? Data else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(result))
+        }
         guard let raw = String(data:data,encoding:.utf8), !raw.isEmpty else { return nil }
         // Legacy Garmin keys were stored without a provider.
         let parts = raw.components(separatedBy: "\n")
-        if parts.count == 1 { return ("Garmin", raw) }
-        guard parts.count == 2, providers.contains(parts[0]), !parts[1].isEmpty else { return nil }
-        return (parts[0], parts[1])
+        if parts.count == 1 { return ("Garmin", raw, "Garmin") }
+        guard (2...3).contains(parts.count), providers.contains(parts[0]), !parts[1].isEmpty else { return nil }
+        return (parts[0], parts[1], parts.count == 3 ? parts[2] : parts[0])
     }
     static func save(_ key: String, provider: String) throws {
         guard providers.contains(provider), key.rangeOfCharacter(from: .newlines) == nil else {
@@ -84,7 +95,7 @@ enum Credentials {
             status = SecItemDelete(q)
             if status == errSecItemNotFound { return }
         } else {
-            let attrs = [kSecValueData as String: Data((provider + "\n" + key).utf8), kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly] as [String:Any]
+            let attrs = [kSecValueData as String: Data((provider + "\n" + key + "\n" + UUID().uuidString).utf8), kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly] as [String:Any]
             status = SecItemUpdate(q, attrs as CFDictionary)
             if status == errSecItemNotFound {
                 status = SecItemAdd(query.merging(attrs) { _,v in v } as CFDictionary, nil)
@@ -103,15 +114,15 @@ enum Credentials {
     @Published private(set) var suggestions: [Suggestion] = []
     @Published private(set) var plans: [Plan] = []
     @Published var error: String?
-    @Published var syncMessage = ""
-    @Published var syncing = false
+    let activitySync = ActivitySync()
+    var syncing: Bool { activitySync.running }
     @Published var ready = false
     @Published private(set) var startingWorkout = false
     @Published private(set) var sessions = WorkoutSessions(defaults: .standard) { RestTimer.shared.finish() }
     private var accepted: [Int64: Suggestion] = [:]
     private var checkedForResume = false
     private var generation = 0
-    private var lastAttempt = Date.distantPast
+    private let refreshID = Bundle.main.bundleIdentifier! + ".activities"
     func present(_ item: Sheet) { sheet = item }
 
     var activeWorkout: Workout? {
@@ -206,20 +217,48 @@ enum Credentials {
         } catch { self.error = error.localizedDescription }
     }
 
+    func saveCredential(_ key: String, provider: String) throws {
+        try Credentials.save(key, provider: provider)
+        updateSchedule()
+    }
+
+    func updateSchedule() {
+        activitySync.updateSchedule(readID: { try Credentials.read()?.id }) { date in
+            guard let date else {
+                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: refreshID)
+                return
+            }
+            let request = BGAppRefreshTaskRequest(identifier: refreshID)
+            request.earliestBeginDate = date
+            try? BGTaskScheduler.shared.submit(request)
+        }
+    }
+
+    func registerRefresh() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshID, using: .main) { task in
+            self.updateSchedule()
+            let delivery = RefreshDelivery {
+                await self.importActivities(force: false)
+            } completion: { success in
+                task.setTaskCompleted(success: success)
+            }
+            task.expirationHandler = { Task { @MainActor in delivery.expire() } }
+        }
+    }
+
     func refresh(force: Bool = true) async {
         await reload()
-        guard !syncing, ready, force || Date().timeIntervalSince(lastAttempt) > 300,
-              let connection = Credentials.load() else { return }
-        syncing = true
-        lastAttempt = Date()
-        defer { syncing = false }
-        do {
-            try await db.sync(provider: connection.provider, key: connection.key)
-            syncMessage = "Synced " + Date().formatted(date:.abbreviated,time:.shortened)
-            await reload()
-        } catch {
-            syncMessage = connection.provider + " sync failed. " + error.localizedDescription
+        if ready { _ = await importActivities(force: force) }
+    }
+
+    private func importActivities(force: Bool) async -> Bool {
+        guard let connection = Credentials.load() else { return false }
+        activitySync.connect(connection.id)
+        let success = await activitySync.run(force: force) { [db] in
+            await db.sync(provider: connection.provider, key: connection.key)
         }
+        if success && ready && !Task.isCancelled { await reload() }
+        return success
     }
 
     func save(_ workout: Workout, accepting suggestion: Suggestion? = nil) async throws -> Workout {
