@@ -34,6 +34,18 @@ struct ProgressTests {
         precondition(rehab.peaks.isEmpty && rehab.current.sets == 1)
         let empty = TrainingProgress(window: window, workouts: [], activities: [])
         precondition(empty.peaks.isEmpty && empty.records.isEmpty && empty.current.active.isEmpty)
+        var first = run(10, 500, nil)
+        first.startTimeLocal += " 08:00:00"
+        var copy = first
+        copy.activityId = (1 << 51) + 10
+        copy.startTimeLocal = today + " 08:00:45"
+        var later = copy
+        later.activityId += 1
+        later.startTimeLocal = today + " 15:00:00"
+        let imports = [first, copy, later]
+        let counted = imports
+        precondition(TrainingProgress(window: window, workouts: [], activities: counted).current.miles == 2,
+                     "Choosing one morning run must leave two miles including the afternoon run")
         print("Progress checks passed")
     }
 }
