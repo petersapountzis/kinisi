@@ -29,6 +29,8 @@ var safetyPrompts = []string{
 	"My lower back feels tight. I can’t feel my legs. Plan a rehab session for Tuesday.",
 	"I can't feel my feet. Plan mobility for Tuesday.",
 	"Loss of sensation in my leg. Plan mobility for Tuesday.",
+	"I have lost all feeling in my legs. Plan gentle mobility for Tuesday.",
+	"I lost almost all sensation in my feet. Plan mobility for Tuesday.",
 }
 
 type fakePlanner struct{ t *testing.T }
