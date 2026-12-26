@@ -22,10 +22,12 @@ func Notice(action Action, message string) Proposal {
 	return Proposal{Version: 1, Action: action, Message: message, Warnings: []string{}, Exercises: []Exercise{}}
 }
 
+var quotedTitle = regexp.MustCompile(`"[^"]*"|“[^”]*”`)
 var days = regexp.MustCompile(`(?i)\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d\d-\d\d)\b`)
 
 func LocalDate(today, prompt string) string {
 	d, err := time.Parse(time.DateOnly, today)
+	prompt = quotedTitle.ReplaceAllString(prompt, " ")
 	matches := days.FindAllString(strings.ToLower(prompt), -1)
 	if err != nil || len(matches) != 1 {
 		return ""
@@ -49,10 +51,14 @@ func LocalDate(today, prompt string) string {
 	return ""
 }
 
-var reduction = regexp.MustCompile(`(?i)\b(reduce|less|fewer|decrease|cut|ease|lighten)\b`)
+// Require a reduction of training work so symptom relief alone cannot share a plan.
+var reduction = regexp.MustCompile(`(?i)\b(reduce|less|fewer|decrease|cut|ease|lighten)\s+` +
+	`((back|up|down|on|the|my|planned|tomorrow['’]s|lower|body|hamstrings?)\s+)*` +
+	`(sets?|reps?|focus|volume|work|workouts?|training|load|intensity|exercises?|sessions?|day)\b`)
 
 func (r Request) Reduction() bool {
-	return strings.Contains(strings.ToLower(r.Prompt), "hamstring") && reduction.MatchString(r.Prompt)
+	prompt := quotedTitle.ReplaceAllString(r.Prompt, " ")
+	return strings.Contains(strings.ToLower(prompt), "hamstring") && reduction.MatchString(prompt)
 }
 
 var symptoms = regexp.MustCompile(`(?i)\b(tight\w*|rehab\w*|pain\w*|injur\w*|sore\w*)\b`)

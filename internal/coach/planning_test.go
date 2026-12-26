@@ -22,14 +22,17 @@ func TestAmbiguousLowerTitle(t *testing.T) {
 	first := training.Plan{ID: 1, Date: r.Date, Title: "Lower", Kind: "strength", Status: "planned", Sets: []training.Set{set, set}}
 	second := first
 	second.ID = 2
-	second.Title = "Lower B"
+	second.Title = "Tuesday Lower"
 	plans := []training.Plan{first, second}
 	if r.Select(plans) != nil || r.Screen() == nil {
 		t.Fatal("guessed between lower sessions")
 	}
-	r.Prompt += " “Lower B”"
-	if got := r.Select(plans); got == nil || got.ID != 2 {
-		t.Fatal("explicit selection failed")
+	for _, title := range []string{`"Tuesday Lower"`, "“Tuesday Lower”"} {
+		r.Prompt = "Reduce hamstring sets tomorrow on " + title
+		r.Date = LocalDate("2027-01-04", r.Prompt)
+		if got := r.Select(plans); got == nil || got.ID != 2 {
+			t.Errorf("explicit selection failed for %s with date %q", title, r.Date)
+		}
 	}
 }
 

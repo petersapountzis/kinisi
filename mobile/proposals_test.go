@@ -15,6 +15,8 @@ import (
 	"github.com/petersapountzis/kinisi/internal/web"
 )
 
+const sorenessMobility = "Plan gentle mobility tomorrow to ease mild hamstring soreness"
+
 type fakePlanner struct{ t *testing.T }
 
 func (f fakePlanner) Generate(_ context.Context, instructions, input string, schema json.RawMessage) (json.RawMessage, error) {
@@ -34,6 +36,9 @@ func (f fakePlanner) Generate(_ context.Context, instructions, input string, sch
 	}
 	if strings.Contains(req.Prompt, "refuse") {
 		return nil, errors.New("private failure")
+	}
+	if req.Prompt == sorenessMobility && req.Original != nil {
+		f.t.Error("mobility request exposed a planned session")
 	}
 	if req.Original != nil {
 		p := req.Original
@@ -107,6 +112,9 @@ func TestPlanning(t *testing.T) {
 	before := list()
 	if _, err := db.preview(server.Client(), server.URL, "token", "2027-01-04", update, false); err == nil {
 		t.Fatal("missing consent")
+	}
+	if v := preview(sorenessMobility, coach.CreatePlan); v.Original != nil || !reflect.DeepEqual(list(), before) {
+		t.Fatal("mobility preview included or changed the lower session")
 	}
 	preview(rehab, coach.Clarify)
 	preview(mobility+" New numbness", coach.SafetyStop)
