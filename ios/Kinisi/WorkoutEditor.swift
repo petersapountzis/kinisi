@@ -1,5 +1,78 @@
 import SwiftUI
 
+// ContinuousClock advances during device sleep. UI ticks only redraw the countdown.
+struct SetCountdown: Identifiable {
+    typealias Instant = ContinuousClock.Instant
+    enum Phase {
+        case running(Instant)
+        case paused(Duration)
+        case review
+        case ended
+    }
+
+    let id: UUID
+    let target: Int
+    private(set) var phase: Phase
+    var seconds = ""
+
+    init?(_ row: DraftSet, at now: Instant) {
+        guard row.timed, !row.completed, row.validCount, let count = row.count else { return nil }
+        id = row.id
+        target = count
+        phase = .running(now + .seconds(count))
+    }
+
+    func remaining(at now: Instant) -> Int {
+        let duration: Duration
+        switch phase {
+        case .running(let deadline): duration = max(.zero, now.duration(to: deadline))
+        case .paused(let left): duration = left
+        default: return 0
+        }
+        let parts = duration.components
+        return Int(parts.seconds) + (parts.attoseconds > 0 ? 1 : 0)
+    }
+
+    mutating func refresh(at now: Instant) {
+        if case .running(let deadline) = phase, now >= deadline { stop(at: now) }
+    }
+
+    mutating func pause(at now: Instant) {
+        refresh(at: now)
+        guard case .running(let deadline) = phase else { return }
+        phase = .paused(now.duration(to: deadline))
+    }
+
+    mutating func resume(at now: Instant) {
+        guard case .paused(let left) = phase else { return }
+        phase = .running(now + left)
+    }
+
+    mutating func stop(at now: Instant) {
+        switch phase {
+        case .running, .paused:
+            seconds = String(target - remaining(at: now))
+            phase = .review
+        default: break
+        }
+    }
+
+    mutating func cancel() { phase = .ended }
+
+    mutating func complete(_ rows: inout [DraftSet]) -> Bool {
+        guard case .review = phase, let index = rows.firstIndex(where: { $0.id == id }),
+              rows[index].timed, !rows[index].completed else { return false }
+        var result = rows[index]
+        result.reps = seconds
+        guard result.canFinish else { return false }
+        result.rir = nil
+        result.completed = true
+        rows[index] = result
+        phase = .ended
+        return true
+    }
+}
+
 // Keep partial keyboard input intact until the user saves (including a trailing decimal).
 struct DraftSet: Identifiable, Equatable {
     let id = UUID()
@@ -206,6 +279,7 @@ struct WorkoutEditor: View {
     @State private var barbells: Set<String> = []
     @State private var initialScroll: UUID?
     @State private var appeared = false
+    @State private var countdown: SetCountdown?
     @State private var logging: DraftSet?
 
     init(workout: Workout, suggestion: Suggestion? = nil) {
@@ -291,7 +365,7 @@ struct WorkoutEditor: View {
                                       canAdd: draft.total < 100,
                                       previous: history[move.name.lowercased()] ?? [],
                                       barbell: barbells.contains(move.catalogID ?? ""),
-                                      live: live,
+                                      live: live, startTimer: { countdown = $0 },
                                       canComplete: {
                                           if let issue = draft.issue { prompt = .problem(issue); return false }
                                           return true
@@ -357,11 +431,22 @@ struct WorkoutEditor: View {
             if saved { Task { await store.reload() } }
         }
         .onReceive(RestTimer.shared.$logRequest.compactMap { $0 }.receive(on: RunLoop.main)) { key in
-            guard RestTimer.shared.logRequest == key, !reviewing, live,
+            guard countdown == nil, RestTimer.shared.logRequest == key, !reviewing, live,
                   let next = draft.payload.upcomingSet, next.key == key, next.seconds == nil,
                   let row = draft.moves.lazy.flatMap({ $0.rows }).first(where: { !$0.completed }) else { return }
             RestTimer.shared.logRequest = nil
             logging = row
+        }
+        .sheet(item: $countdown) { timer in
+            if let move = draft.moves.first(where: { $0.rows.contains { $0.id == timer.id } }),
+               let index = move.rows.firstIndex(where: { $0.id == timer.id }) {
+                CountdownSheet(timer: timer, title: "\(move.name) · Set \(index + 1)") { clock in
+                    guard let i = draft.moves.firstIndex(where: { $0.id == move.id }),
+                          clock.complete(&draft.moves[i].rows) else { return "Check seconds and weight." }
+                    if live { RestTimer.shared.start() }
+                    return nil
+                }
+            }
         }
         .sheet(item: $logging) { row in
             if let next = draft.payload.upcomingSet {
@@ -620,6 +705,89 @@ private struct LogSetForm: View {
     }
 }
 
+private struct CountdownSheet: View {
+    @State var timer: SetCountdown
+    let title: String
+    let confirm: (inout SetCountdown) -> String?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scene
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                Text(title).font(.headline)
+                switch timer.phase {
+                case .running(let deadline):
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        display("Remaining")
+                    }
+                    .task(id: deadline) {
+                        do { try await ContinuousClock().sleep(until: deadline) }
+                        catch { return }
+                        timer.refresh(at: .now)
+                    }
+                    controls("Pause") { timer.pause(at: .now) }
+                case .paused:
+                    display("Paused")
+                    controls("Resume") { timer.resume(at: .now) }
+                case .review:
+                    Text("Target \(timer.target) sec")
+                    HStack {
+                        Text("Actual seconds")
+                        TextField("Seconds", text: $timer.seconds)
+                            .keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                            .monospacedDigit().frame(width: 100)
+                            .accessibilityLabel("Actual seconds")
+                    }
+                    if let error { Text(error).foregroundStyle(.red) }
+                    Button {
+                        error = confirm(&timer)
+                        if error == nil { dismiss() }
+                    } label: {
+                        Label("Complete set", systemImage: "checkmark").frame(minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!(1...86_400).contains(Int(timer.seconds) ?? 0))
+                case .ended:
+                    EmptyView()
+                }
+            }
+            .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.paper)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        timer.cancel()
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .tint(Color.iris)
+        .interactiveDismissDisabled()
+        .onChange(of: scene) { _, phase in
+            if phase == .active { timer.refresh(at: .now) }
+        }
+    }
+
+    private func display(_ status: String) -> some View {
+        VStack {
+            Text(status)
+            Text("\(timer.remaining(at: .now)) sec").font(.largeTitle.bold()).monospacedDigit()
+        }
+    }
+
+    private func controls(_ label: String, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 20) {
+            Button(action: action) { Text(label).frame(minWidth: 80, minHeight: 44) }
+            Button { timer.stop(at: .now) } label: { Text("Stop").frame(minWidth: 80, minHeight: 44) }
+        }
+        .buttonStyle(.bordered)
+    }
+}
+
 private struct ExerciseBlock: View {
     @Binding var move: DraftMove
     let reviewing: Bool
@@ -627,6 +795,7 @@ private struct ExerciseBlock: View {
     let previous: [LiftSet]
     let barbell: Bool
     let live: Bool
+    let startTimer: (SetCountdown) -> Void
     let canComplete: () -> Bool
     let swap: () -> Void
     let remove: () -> Void
@@ -738,6 +907,15 @@ private struct ExerciseBlock: View {
             ForEach($move.rows) { $row in
                 let index = (move.rows.firstIndex(where: { $0.id == row.id }) ?? 0) + 1
                 rowFields($row, index: index)
+                if live && !reviewing && row.timed && !row.completed {
+                    Button {
+                        if let timer = SetCountdown(row, at: .now), canComplete() { startTimer(timer) }
+                    } label: {
+                        Label("Start timer", systemImage: "timer").frame(minHeight: 44)
+                    }
+                    .disabled(!row.validCount)
+                    .accessibilityLabel("Start timer for set \(index), \(row.reps) seconds")
+                }
                 if !reviewing && row.completed && !row.timed {
                     Menu {
                         effortChoices($row)
@@ -1081,7 +1259,7 @@ struct PlanEditor: View {
                 let id = move.id
                 ExerciseBlock(move: $move, reviewing: true, canAdd: draft.total < 100, previous: [],
                               barbell: store.exercises.first { $0.id == move.catalogID }?.equipment.contains("barbell") == true,
-                              live: false, canComplete: { false },
+                              live: false, startTimer: { _ in }, canComplete: { false },
                               swap: { picker = ExerciseSelection(replacing: id) },
                               remove: { prompt = .remove(id) })
                     .buttonStyle(.borderless)
