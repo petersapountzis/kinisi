@@ -100,3 +100,72 @@ struct Recommendation: Codable, Equatable {
     var minReps, maxReps: Int
     var increment: Double
 }
+
+@MainActor
+struct WorkoutSessions {
+    private(set) var activeID: Int64
+    private let finishRest: () -> Void
+    private let defaults: UserDefaults
+    private var finished: [String: String]
+
+    init(defaults: UserDefaults, finishRest: @escaping () -> Void) {
+        self.finishRest = finishRest
+        activeID = Int64(defaults.integer(forKey: "activeWorkoutID"))
+        self.defaults = defaults
+        finished = defaults.dictionary(forKey: "finishedWorkoutDates") as? [String: String] ?? [:]
+    }
+
+    func isFinished(_ workout: Workout) -> Bool {
+        finished[String(workout.id)] == workout.date
+    }
+
+    func canResume(_ workout: Workout) -> Bool {
+        workout.date == Day.key() && !isFinished(workout) && workout.sets.contains { !$0.completed }
+    }
+
+    func active(in workouts: [Workout]) -> Workout? {
+        workouts.first { activeID > 0 && $0.id == activeID && canResume($0) }
+    }
+
+    func spotlight(today: [Workout]) -> Workout? {
+        active(in: today) ?? today.first(where: canResume)
+    }
+
+    mutating func track(_ workout: Workout) -> Bool {
+        guard workout.id > 0 else { return false }
+        guard canResume(workout) else {
+            end(workout.id)
+            return false
+        }
+        activeID = workout.id
+        defaults.set(Int(activeID), forKey: "activeWorkoutID")
+        defaults.set(true, forKey: "editorOpen")
+        return true
+    }
+
+    func closeEditor(_ id: Int64) {
+        guard activeID == id, id > 0 else { return }
+        defaults.set(false, forKey: "editorOpen")
+        finishRest()
+    }
+
+    private mutating func end(_ id: Int64) {
+        guard activeID == id else { return }
+        closeEditor(id)
+        activeID = 0
+        defaults.removeObject(forKey: "activeWorkoutID")
+    }
+
+    mutating func delete(_ id: Int64) {
+        finished.removeValue(forKey: String(id))
+        defaults.set(finished, forKey: "finishedWorkoutDates")
+        end(id)
+    }
+
+    mutating func finish(_ workout: Workout) {
+        finished = finished.filter { $0.value == workout.date }
+        finished[String(workout.id)] = workout.date
+        defaults.set(finished, forKey: "finishedWorkoutDates")
+        end(workout.id)
+    }
+}

@@ -255,6 +255,10 @@ struct WorkoutEditor: View {
         history = latest
     }
 
+    private var live: Bool {
+        draft.workout.date == Day.key() && !store.sessions.isFinished(draft.workout)
+    }
+
     private func startEditor() {
         guard !appeared else { return }
         appeared = true
@@ -287,7 +291,7 @@ struct WorkoutEditor: View {
                                       canAdd: draft.total < 100,
                                       previous: history[move.name.lowercased()] ?? [],
                                       barbell: barbells.contains(move.catalogID ?? ""),
-                                      live: draft.workout.date == Day.key(),
+                                      live: live,
                                       canComplete: {
                                           if let issue = draft.issue { prompt = .problem(issue); return false }
                                           return true
@@ -323,7 +327,7 @@ struct WorkoutEditor: View {
                         close()
                     }.disabled(saving)
                 }
-                if saved && draft.done > 0 && draft.done < draft.total && draft.workout.date == Day.key() {
+                if saved && draft.done > 0 && draft.done < draft.total && live {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Finish") { prompt = .finish }.disabled(changed || saving)
                     }
@@ -353,7 +357,7 @@ struct WorkoutEditor: View {
             if saved { Task { await store.reload() } }
         }
         .onReceive(RestTimer.shared.$logRequest.compactMap { $0 }.receive(on: RunLoop.main)) { key in
-            guard RestTimer.shared.logRequest == key, !reviewing, draft.workout.date == Day.key(),
+            guard RestTimer.shared.logRequest == key, !reviewing, live,
                   let next = draft.payload.upcomingSet, next.key == key, next.seconds == nil,
                   let row = draft.moves.lazy.flatMap({ $0.rows }).first(where: { !$0.completed }) else { return }
             RestTimer.shared.logRequest = nil
@@ -387,8 +391,7 @@ struct WorkoutEditor: View {
                 return Alert(title: Text("Finish this workout?"),
                              message: Text("Only the \(draft.done) completed sets will count. You can edit the remaining sets later."),
                              primaryButton: .default(Text("Finish")) {
-                                 store.endSession(draft.workout.id)
-                                 RestTimer.shared.stop()
+                                 store.finish(draft.workout)
                                  dismiss()
                              }, secondaryButton: .cancel())
             case .delete:
@@ -477,7 +480,7 @@ struct WorkoutEditor: View {
             Button {
                 if reviewing || saveError != nil || draft.issue != nil { persist() }
                 else {
-                    if draft.done == draft.total && draft.workout.date == Day.key() { RestTimer.shared.stop() }
+                    if draft.done == draft.total && live { RestTimer.shared.stop() }
                     close()
                 }
             } label: {
