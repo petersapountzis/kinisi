@@ -71,6 +71,7 @@ struct LiftSet: Codable, Equatable {
 struct ActivityType: Codable, Equatable { var typeKey: String }
 struct Activity: Codable, Equatable, Identifiable {
     var id: Int64 { activityId }
+    var alternateIDs: [Int64]? = nil
     var activityId: Int64
     var activityName, startTimeLocal, notes: String
     var activityType: ActivityType
