@@ -38,8 +38,11 @@ func TestExchange(t *testing.T) {
 		b.callback(w, httptest.NewRequest("GET", "/callback?state="+state+query, nil))
 		return w
 	}
-	if callback("&code=a&code=b").Code != 400 || !strings.Contains(callback("&error=denied").Header().Get("Location"), "error=access_denied") {
+	if callback("&code=a&code=b").Code != 400 || !strings.Contains(callback("&error=access_denied").Header().Get("Location"), "error=access_denied") {
 		t.Fatal("callback validation")
+	}
+	if !strings.Contains(callback("&error=server_error").Header().Get("Location"), "error=server_error") || callback("&code=").Code != 400 {
+		t.Fatal("provider failure or empty code treated as cancellation")
 	}
 	u, err := url.Parse(callback("&code=original").Header().Get("Location"))
 	if err != nil || u.Scheme != "kinisi-whoop" || u.Query().Get("state") != state || strings.Contains(u.String(), "original") {

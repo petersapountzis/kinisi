@@ -77,8 +77,16 @@ func (b *broker) callback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out.Set("code", id)
+	} else if reason := q.Get("error"); reason != "" {
+		// Forward only known values, never provider descriptions or arbitrary input.
+		if reason == "access_denied" {
+			out.Set("error", reason)
+		} else {
+			out.Set("error", "server_error")
+		}
 	} else {
-		out.Set("error", "access_denied")
+		w.WriteHeader(400)
+		return
 	}
 	w.Header().Set("Location", "kinisi-whoop:/oauth2redirect?"+out.Encode())
 	w.WriteHeader(302)
@@ -141,7 +149,17 @@ func (b *broker) token(w http.ResponseWriter, r *http.Request) {
 
 func main() {
 	origin := os.Getenv("WHOOP_ORIGIN")
-	b := broker{id: os.Getenv("WHOOP_CLIENT_ID"), secret: os.Getenv("WHOOP_CLIENT_SECRET"), redirect: origin + "/callback", endpoint: "https://api.prod.whoop.com/oauth/oauth2/token", pending: make(map[string]ticket), client: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	b := broker{
+		id:       os.Getenv("WHOOP_CLIENT_ID"),
+		secret:   os.Getenv("WHOOP_CLIENT_SECRET"),
+		redirect: origin + "/callback",
+		endpoint: "https://api.prod.whoop.com/oauth/oauth2/token",
+		pending:  make(map[string]ticket),
+		client: &http.Client{
+			Timeout:       15 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}
 	if !strings.HasPrefix(origin, "https://") || b.id == "" || b.secret == "" {
 		log.Fatal("configure WHOOP_ORIGIN, WHOOP_CLIENT_ID and WHOOP_CLIENT_SECRET")
 	}
