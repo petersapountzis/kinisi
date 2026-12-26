@@ -1,0 +1,5 @@
+{
+  "version": 1, "action": "safety_stop", "plan_id": null,
+  "date": null, "title": null, "exercises": [],
+  "message": "Stop exercising and seek help from a healthcare professional.", "warnings": []
+}
