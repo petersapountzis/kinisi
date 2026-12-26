@@ -392,3 +392,13 @@ enum ScheduledSession: Codable, Equatable {
         }
     }
 }
+
+extension WorkoutSessions {
+    func pendingPlan(_ plans: [Plan], workouts: [Workout], activities: [Activity]) -> Plan? {
+        plans.first { plan in
+            guard plan.status == "planned" else { return false }
+            if plan.kind == "run" { return !activities.contains(where: \.running) }
+            return !activities.contains(where: \.strength) && !workouts.contains { !isFinished($0) && $0.sets.contains(where: \.completed) }
+        }
+    }
+}
