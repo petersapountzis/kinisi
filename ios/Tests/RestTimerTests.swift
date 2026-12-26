@@ -97,6 +97,20 @@ struct RestTimerTests {
         defaults.set(false, forKey: "editorOpen")
         timer = launch()
         precondition(alerts.pending == nil && timer.deadline == nil)
+
+        // The first save already contains the completed final set.
+        defaults.removeObject(forKey: "activeWorkoutID")
+        defaults.set(false, forKey: "editorOpen")
+        var untracked = WorkoutSessions(defaults: defaults) { timer.finish() }
+        let completed = Workout(id: 2, date: Day.key(), title: "Single set",
+                                sets: [LiftSet(exercise: "Bench", completed: true)])
+        timer.start()
+        precondition(!untracked.track(completed) && untracked.activeID == 0)
+        precondition(alerts.pending == now.addingTimeInterval(90))
+        untracked.closeEditor(completed.id)
+        precondition(alerts.pending == nil && timer.deadline == nil)
+        precondition(defaults.object(forKey: "restEnd") == nil)
+
         defaults.set(true, forKey: "editorOpen")
         timer.start()
         defaults.set(0, forKey: "restSeconds")

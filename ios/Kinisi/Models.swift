@@ -154,7 +154,8 @@ struct WorkoutSessions {
     }
 
     func closeEditor(_ id: Int64) {
-        guard activeID == id, id > 0 else { return }
+        // A completed first save can start rest without claiming the resume ID.
+        guard activeID == 0 || activeID == id || !defaults.bool(forKey: "editorOpen") else { return }
         defaults.set(false, forKey: "editorOpen")
         finishRest()
     }
