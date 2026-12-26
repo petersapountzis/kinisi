@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -171,6 +172,16 @@ func (p Proposal) validate(ctx Context) (*training.Plan, error) {
 			if candidate.Date == ctx.Date && candidate.Status == "planned" {
 				matches++
 				plan = candidate
+				plan.Sets = slices.Clone(candidate.Sets)
+				for i := range plan.Sets {
+					set := &plan.Sets[i]
+					set.ExerciseID = copyTarget(set.ExerciseID)
+					set.Reps = copyTarget(set.Reps)
+					set.DurationSeconds = copyTarget(set.DurationSeconds)
+					set.Weight = copyTarget(set.Weight)
+					set.RIR = copyTarget(set.RIR)
+					set.Completed = copyTarget(set.Completed)
+				}
 			}
 		}
 		if matches != 1 || plan.ID != *p.PlanID {
@@ -185,6 +196,7 @@ func (p Proposal) validate(ctx Context) (*training.Plan, error) {
 	plan.Date, plan.Title = *p.Date, *p.Title
 	// Validate normalizes notes. Run it on a copy to preserve original metadata.
 	check := plan
+	check.Sets = slices.Clone(plan.Sets)
 	if err := check.Validate(); err != nil {
 		return nil, err
 	}
@@ -209,4 +221,12 @@ func (p Proposal) validate(ctx Context) (*training.Plan, error) {
 		}
 	}
 	return &plan, nil
+}
+
+func copyTarget[T any](value *T) *T {
+	if value == nil {
+		return nil
+	}
+	target := *value
+	return &target
 }

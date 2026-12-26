@@ -38,7 +38,7 @@ func TestLowerBodyEdit(t *testing.T) {
 	}
 	want := original
 	want.Title = "Lower body"
-	if p.Action != UpdatePlan || preview == nil || *preview != want || ctx.Candidates[0] != original {
+	if p.Action != UpdatePlan || preview == nil || !reflect.DeepEqual(*preview, want) || !reflect.DeepEqual(ctx.Candidates[0], original) {
 		t.Fatalf("unexpected edit %+v", preview)
 	}
 	var before []Exercise
@@ -84,7 +84,7 @@ func TestTuesdayMobility(t *testing.T) {
 	}
 	day, _ := time.Parse(time.DateOnly, ctx.Date)
 	want := training.Plan{Date: ctx.Date, Title: "Tuesday mobility", Kind: "strength", Status: "planned"}
-	if day.Weekday() != time.Tuesday || p.Action != CreatePlan || plan == nil || *plan != want || *p.Exercises[0].Sets[0].Seconds != 30 {
+	if day.Weekday() != time.Tuesday || p.Action != CreatePlan || plan == nil || !reflect.DeepEqual(*plan, want) || *p.Exercises[0].Sets[0].Seconds != 30 {
 		t.Fatalf("unexpected creation %+v", plan)
 	}
 }
@@ -238,5 +238,21 @@ func TestMissingFields(t *testing.T) {
 			reject(t, data, exampleContext())
 			obj[key] = value
 		}
+	}
+}
+
+func TestPreviewOwnsSetTargets(t *testing.T) {
+	ctx := exampleContext()
+	seconds := 45
+	ctx.Candidates[0].Sets = []training.Set{{Exercise: "Plank", Unit: "lb", DurationSeconds: &seconds}}
+	_, preview, err := ParseProposal(fixture(t, "update"), ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview.Sets[0].Exercise = "Side plank"
+	*preview.Sets[0].DurationSeconds = 30
+	original := ctx.Candidates[0].Sets[0]
+	if original.Exercise != "Plank" || seconds != 45 || original.Completed != nil {
+		t.Fatal("preview changed the original plan")
 	}
 }
