@@ -41,10 +41,10 @@ private actor Database {
         catch { throw NSError(domain: "Kinisi", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not read \(route.split(separator: "?").first ?? "data"). \(error)"]) }
     }
 
-    func sync(key: String) async throws {
+    func sync(provider: String, key: String) async throws {
         let db = try open()
         // Engine.Sync is independently synchronized. Reads and edits stay available during downloads.
-        try await Task.detached(priority: .utility) { try db.sync(key) }.value
+        try await Task.detached(priority: .utility) { try db.syncProvider(provider, key: key) }.value
     }
 
     func export() throws -> URL {
@@ -57,24 +57,34 @@ private actor Database {
 }
 
 enum Credentials {
+    static let providers = ["Garmin", "Fitbit", "WHOOP"]
+    // Reuse the original Keychain slot so each profile can hold only one connection.
     static var query: [String:Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Bundle.main.bundleIdentifier ?? "Kinisi", kSecAttrAccount as String:"Garmin"]
     }
-    static func load() -> String? {
+    static func load() -> (provider: String, key: String)? {
         var q = query
         q[kSecReturnData as String] = true
         var value: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess, let data = value as? Data else { return nil }
-        return String(data:data,encoding:.utf8)
+        guard let raw = String(data:data,encoding:.utf8), !raw.isEmpty else { return nil }
+        // Legacy Garmin keys were stored without a provider.
+        let parts = raw.components(separatedBy: "\n")
+        if parts.count == 1 { return ("Garmin", raw) }
+        guard parts.count == 2, providers.contains(parts[0]), !parts[1].isEmpty else { return nil }
+        return (parts[0], parts[1])
     }
-    static func save(_ key: String) throws {
+    static func save(_ key: String, provider: String) throws {
+        guard providers.contains(provider), key.rangeOfCharacter(from: .newlines) == nil else {
+            throw NSError(domain:NSOSStatusErrorDomain, code:Int(errSecParam))
+        }
         let q = query as CFDictionary
         var status: OSStatus
         if key.isEmpty {
             status = SecItemDelete(q)
             if status == errSecItemNotFound { return }
         } else {
-            let attrs = [kSecValueData as String: Data(key.utf8), kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly] as [String:Any]
+            let attrs = [kSecValueData as String: Data((provider + "\n" + key).utf8), kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly] as [String:Any]
             status = SecItemUpdate(q, attrs as CFDictionary)
             if status == errSecItemNotFound {
                 status = SecItemAdd(query.merging(attrs) { _,v in v } as CFDictionary, nil)
@@ -202,16 +212,16 @@ enum Credentials {
     func refresh(force: Bool = true) async {
         await reload()
         guard !syncing, ready, force || Date().timeIntervalSince(lastAttempt) > 300,
-              let key = Credentials.load(), !key.isEmpty else { return }
+              let connection = Credentials.load() else { return }
         syncing = true
         lastAttempt = Date()
         defer { syncing = false }
         do {
-            try await db.sync(key:key)
+            try await db.sync(provider: connection.provider, key: connection.key)
             syncMessage = "Synced " + Date().formatted(date:.abbreviated,time:.shortened)
             await reload()
         } catch {
-            syncMessage = "Garmin sync failed. " + error.localizedDescription
+            syncMessage = connection.provider + " sync failed. " + error.localizedDescription
         }
     }
 

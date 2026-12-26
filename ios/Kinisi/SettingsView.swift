@@ -5,8 +5,6 @@ struct SettingsView: View {
     @Environment(\.dismiss) var dismiss
     @AppStorage("appearance") var appearance = "system"
     @AppStorage("restSeconds") private var restSeconds = 90
-    @State private var key = ""
-    @State private var configured = Credentials.load() != nil
     @State private var backup: URL?
     @State private var exporting = false
     @State private var error = ""
@@ -22,7 +20,7 @@ struct SettingsView: View {
                 Section {
                     GoalFields()
                 } header: { Text("Weekly goals") } footer: {
-                    Text("Monday through Sunday. Set miles or runs to get run suggestions. Auto uses your training history. A lift target limits suggested sessions. Garmin supplies actual mileage.")
+                    Text("Monday through Sunday. Set miles or runs to get run suggestions. Auto uses your training history. A lift target limits suggested sessions. Activity sync supplies actual mileage.")
                 }
                 Section {
                     Picker("Rest after each set", selection: $restSeconds) {
@@ -34,37 +32,10 @@ struct SettingsView: View {
                         if value == 0 { RestTimer.shared.stop() }
                     }
                 }
-                Section {
-                    if configured { Label("Key saved on this iPhone", systemImage: "checkmark.circle.fill").foregroundStyle(Color.iris) }
-                    SecureField(configured ? "Replace personal key" : "Garmin personal key",text:$key)
-                        .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    Button(key.isEmpty ? "Sync now" : "Save key and sync") {
-                        do {
-                            if !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                try Credentials.save(key.trimmingCharacters(in:.whitespacesAndNewlines))
-                                key = ""
-                                configured = Credentials.load() != nil
-                            }
-                            Task { await store.refresh() }
-                        } catch { self.error = error.localizedDescription }
-                    }.disabled(store.syncing || (!configured && key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
-                    if configured {
-                        Button("Disconnect Garmin",role:.destructive) {
-                            do {
-                                try Credentials.save("")
-                                configured = false
-                                store.syncMessage = ""
-                            } catch { self.error = error.localizedDescription }
-                        }.disabled(store.syncing)
-                    }
-                    if store.syncing { ProgressView("Syncing Garmin…") }
-                    else if !store.syncMessage.isEmpty { Text(store.syncMessage).font(.footnote) }
-                } header: { Text("Garmin Connect") } footer: {
-                    Text("Kinisi checks for new activities when you open the app. Your key stays in this iPhone’s Keychain.")
-                }
+                ActivityConnection()
                 Section {
                     LabeledContent("Workouts", value: String(store.workouts.count))
-                    LabeledContent("Garmin activities", value:String(store.activities.count))
+                    LabeledContent("Imported activities", value:String(store.activities.count))
                     if let backup {
                         ShareLink(item:backup) { Label("Share database copy",systemImage:"square.and.arrow.up") }
                     } else {
@@ -150,6 +121,7 @@ struct WelcomeView: View {
     @State private var key = ""
     @State private var error = ""
     @State private var connected = Credentials.load() != nil
+    @State private var provider = Credentials.load()?.provider ?? "Garmin"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var trimmed: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -189,11 +161,11 @@ struct WelcomeView: View {
                         }
                     }.accessibilityElement().accessibilityLabel("Step \(step + 1) of 3")
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(["Make it yours", "Your training week", "Connect Garmin"][step])
+                        Text(["Make it yours", "Your training week", "Connect a tracker"][step])
                             .font(.largeTitle.bold()).tracking(-1)
                         Text(["Your log and training predictions live on this iPhone. No account needed.",
                               "Set Monday–Sunday goals. Auto follows your routine. Set miles or runs to get run suggestions.",
-                              connected ? "Your existing Garmin key is saved. Kinisi will check for activities when you open the app." : "Import runs and workouts with a Garmin personal key. You can also connect later in Profile."][step])
+                              connected ? "Your \(provider) connection is saved. Kinisi will check for activities when you open the app." : "Choose one service to import runs and workouts. You can also connect later in Profile."][step])
                             .foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                     }.id(step)
                     VStack(alignment: .leading, spacing: 14) {
@@ -201,9 +173,10 @@ struct WelcomeView: View {
                         if step == 1 { GoalFields() }
                         if step == 2 {
                             if connected {
-                                Label("Key saved", systemImage: "checkmark.circle.fill")
+                                Label(provider + " saved", systemImage: "checkmark.circle.fill")
                             } else {
-                                SecureField("Garmin personal key", text: $key)
+                                ProviderPicker(provider: $provider, key: $key)
+                                SecureField(provider == "Garmin" ? "Garmin personal key" : "OAuth access token", text: $key)
                                     .autocorrectionDisabled().textInputAutocapitalization(.never)
                                     .frame(minHeight: 44)
                             }
@@ -218,13 +191,13 @@ struct WelcomeView: View {
             Button {
                 if step < 2 { step += 1; return }
                 if !connected && !trimmed.isEmpty {
-                    do { try Credentials.save(trimmed) }
+                    do { try Credentials.save(trimmed, provider: provider) }
                     catch { self.error = error.localizedDescription; return }
                 }
                 finish()
             } label: {
                 HStack {
-                    Text(step < 2 ? "Continue" : connected ? "Open Kinisi" : trimmed.isEmpty ? "Continue without Garmin" : "Save key and start")
+                    Text(step < 2 ? "Continue" : connected ? "Open Kinisi" : trimmed.isEmpty ? "Continue without sync" : "Save and start")
                     Spacer()
                     Image(systemName: "arrow.right")
                 }.font(.headline).padding(.horizontal, 22).frame(minHeight: 56)
@@ -235,5 +208,68 @@ struct WelcomeView: View {
         .foregroundStyle(Color.ink).background(Color.paper)
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: step)
         .sensoryFeedback(.selection, trigger: step)
+    }
+}
+
+private struct ActivityConnection: View {
+    @EnvironmentObject var store: KinisiStore
+    @State private var provider = Credentials.load()?.provider ?? "Garmin"
+    @State private var configured = Credentials.load() != nil
+    @State private var key = ""
+    @State private var error = ""
+    private var credential: String { provider == "Garmin" ? "personal key" : "OAuth access token" }
+
+    var body: some View {
+        Section {
+            if !configured { ProviderPicker(provider: $provider, key: $key) }
+            if configured { Label("Credential saved on this iPhone", systemImage: "checkmark.circle.fill").foregroundStyle(Color.iris) }
+            SecureField(configured ? "Replace " + credential : credential,text:$key)
+                .autocorrectionDisabled().textInputAutocapitalization(.never)
+            Button(key.isEmpty ? "Sync now" : "Save and sync") {
+                do {
+                    if !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        try Credentials.save(key.trimmingCharacters(in:.whitespacesAndNewlines), provider: provider)
+                        key = ""
+                        configured = Credentials.load() != nil
+                    }
+                    Task { await store.refresh() }
+                } catch { self.error = error.localizedDescription }
+            }.disabled(store.syncing || (!configured && key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+            if configured {
+                Button("Disconnect \(provider)",role:.destructive) {
+                    do {
+                        try Credentials.save("", provider: provider)
+                        configured = false
+                        store.syncMessage = ""
+                        key = ""
+                    } catch { self.error = error.localizedDescription }
+                }.disabled(store.syncing)
+            }
+            if store.syncing { ProgressView("Syncing…") }
+            else if !store.syncMessage.isEmpty { Text(store.syncMessage).font(.footnote) }
+            if !error.isEmpty { Text(error).foregroundStyle(.red) }
+        } header: {
+            Text(configured ? provider : "Activity sync")
+        } footer: {
+            if provider == "Garmin" {
+                Text("Kinisi checks for activities on open. Credentials stay in Keychain. Disconnect to change services. Imported history stays on this iPhone.")
+            } else {
+                Text((provider == "Fitbit" ? "Use a Google Health activity and fitness read token." : "Use a WHOOP token with read:workout access.") + " Replace expired tokens here. Disconnecting keeps imported history.")
+            }
+        }
+        .onChange(of: provider) { _, _ in error = "" }
+    }
+}
+
+private struct ProviderPicker: View {
+    @Binding var provider: String
+    @Binding var key: String
+
+    var body: some View {
+        Picker("Service", selection: $provider) {
+            ForEach(Credentials.providers, id: \.self) { Text($0).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .onChange(of: provider) { _, _ in key = "" }
     }
 }

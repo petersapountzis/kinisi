@@ -363,7 +363,7 @@ struct WorkoutEditor: View {
                 .font(.title2.bold()).textInputAutocapitalization(.words).frame(minHeight: 44)
             DatePicker("Date", selection: dateBinding, displayedComponents: .date)
             if !matches.isEmpty || draft.workout.garminActivityId != nil {
-                Picker("Garmin", selection: $draft.workout.garminActivityId) {
+                Picker("Activity", selection: $draft.workout.garminActivityId) {
                     Text("Automatic").tag(nil as Int64?)
                     ForEach(matches, id: \.activityId) { match in
                         Text("\(match.activityName) · \(String(match.startTimeLocal.dropFirst(11).prefix(5)))")

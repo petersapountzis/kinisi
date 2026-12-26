@@ -17,6 +17,7 @@ import (
 
 	"github.com/petersapountzis/kinisi/internal/garmin"
 	"github.com/petersapountzis/kinisi/internal/store"
+	"github.com/petersapountzis/kinisi/internal/wearable"
 	"github.com/petersapountzis/kinisi/internal/web"
 )
 
@@ -70,6 +71,10 @@ func (e *Engine) Request(method, path, body string) (string, error) {
 
 // Sync retrieves Garmin activities without blocking local reads during download.
 func (e *Engine) Sync(key string) error {
+	return e.SyncProvider("Garmin", key)
+}
+
+func (e *Engine) SyncProvider(provider, key string) error {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.db == nil {
@@ -81,6 +86,13 @@ func (e *Engine) Sync(key string) error {
 	defer e.syncing.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+	if provider != "Garmin" {
+		activities, err := wearable.Fetch(ctx, provider, key)
+		if err != nil {
+			return err
+		}
+		return e.db.ImportActivities(ctx, activities)
+	}
 	syncer := garmin.Syncer{Client: garmin.NewClient(), Store: e.db, Key: key}
 	_, err := syncer.Sync(ctx)
 	return err
