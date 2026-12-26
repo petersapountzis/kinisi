@@ -139,3 +139,46 @@ import SwiftUI
     }
 }
 #endif
+
+@MainActor @Test func liveReviewRequiresExplicitSingleConfirmation() async {
+    var saved: [String] = []
+    let data = Data("""
+    {"proposal":\(Example.lower),"original":\(Example.original),"names":{"leg_curl":"Leg Curl"},"ticket":"local"}
+    """.utf8)
+    let review = ProposalReview(request: { _ in data }, save: { saved.append($0) }, onCancel: {})
+    review.prompt = "Reduce hamstring sets tomorrow"
+    await review.submit()
+    #expect(review.names["leg_curl"] == "Leg Curl")
+    #expect(review.canConfirm)
+    #expect(saved.isEmpty)
+    review.prompt += "."
+    #expect(!review.canConfirm)
+    await review.submit()
+    review.confirm()
+    review.confirm()
+    while review.phase == .saving { await Task.yield() }
+    #expect(review.phase == .confirmed)
+    #expect(saved == ["local"])
+
+    let cancelled = ProposalReview(request: { _ in data }, save: { saved.append($0) }, onCancel: {})
+    cancelled.prompt = review.prompt
+    await cancelled.submit()
+    cancelled.cancel()
+    cancelled.confirm()
+    #expect(cancelled.phase == .cancelled)
+    #expect(saved == ["local"])
+}
+
+@MainActor @Test func stalePreviewNeedsNewRequest() async {
+    let data = Data("""
+    {"proposal":\(Example.mobility),"ticket":"stale"}
+    """.utf8)
+    let review = ProposalReview(request: { _ in data }, save: { _ in throw CocoaError(.fileWriteUnknown) }, onCancel: {})
+    review.prompt = "Mobility Tuesday"
+    await review.submit()
+    review.confirm()
+    while review.phase == .saving { await Task.yield() }
+    #expect(review.phase == .saveFailed)
+    #expect(!review.canConfirm)
+    #expect(review.editable)
+}

@@ -47,6 +47,17 @@ private actor Database {
         try await Task.detached(priority: .utility) { try db.syncProvider(provider, key: key) }.value
     }
 
+    func preview(origin: String, token: String, today: String, prompt: String) throws -> Data {
+        var error: NSError?
+        let result = try open().previewProposal(origin, token: token, today: today, prompt: prompt, consent: true, error: &error)
+        if let error { throw error }
+        return Data(result.utf8)
+    }
+
+    func confirm(_ ticket: String) throws {
+        try open().confirmProposal(ticket)
+    }
+
     func export() throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -96,6 +107,17 @@ enum Credentials {
 
 @MainActor final class KinisiStore: ObservableObject {
     private let db = Database()
+
+    func proposalReview(origin: String, token: String, close: @escaping () -> Void) -> ProposalReview {
+        ProposalReview(request: { [db] prompt in
+            try await db.preview(origin: origin, token: token, today: Day.key(), prompt: prompt)
+        }, save: { [self] ticket in
+            try await db.confirm(ticket)
+            await reload()
+            close()
+        }, onCancel: close)
+    }
+
     @Published var sheet: Sheet?
     @Published private(set) var workouts: [Workout] = []
     @Published private(set) var activities: [Activity] = []

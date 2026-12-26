@@ -52,6 +52,7 @@ struct Wordmark: View {
 private struct RootView: View {
     @EnvironmentObject var store: KinisiStore
     @State private var tab = 0
+    @State private var planning = false
     @AppStorage("profileName") private var name = ""
     var body: some View {
         NavigationStack {
@@ -100,12 +101,14 @@ private struct RootView: View {
                             Button("Resume " + active.title, systemImage: "play.fill") { store.present(.workout(active)) }
                         }
                         Button("Log workout", systemImage:"dumbbell") { store.present(.workout(Workout(date:Day.key(),title:""))) }
+                        Button("Plan with OpenAI", systemImage: "text.bubble") { planning = true }
                         Button("Plan session", systemImage:"calendar.badge.plus") { store.present(.plan(Plan(date:Day.key(),title:""))) }
                     } label: {
                         Image(systemName:"plus.circle.fill").font(.title2).foregroundStyle(Color.ink)
                     }.disabled(!store.ready).accessibilityLabel("Add")
                 }
             }
+            .sheet(isPresented: $planning) { PlannerSetup() }
             .sheet(item: $store.sheet) { item in
                 switch item {
                 case .workout(let w):
@@ -437,6 +440,40 @@ private struct RecapExercise: View {
                 Text(name).font(.headline)
                 Text(summary).font(.subheadline.monospacedDigit()).foregroundStyle(Color.muted)
             }.padding(.vertical, 12)
+        }
+    }
+}
+
+private struct PlannerSetup: View {
+    @EnvironmentObject private var store: KinisiStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var origin = ""
+    @State private var token = ""
+    @State private var review: ProposalReview?
+
+    var body: some View {
+        if let review {
+            ProposalView(review: review)
+                .interactiveDismissDisabled(review.phase == .saving)
+        } else {
+            NavigationStack {
+                Form {
+                    Section("Personal Kinisi server") {
+                        TextField("https://coach.example.com", text: $origin)
+                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("Kinisi access token", text: $token)
+                        Text("Use a trusted HTTPS server and its Kinisi token. Never enter an OpenAI key. These settings last only for this sheet.")
+                    }
+                    Button("Continue") {
+                        review = store.proposalReview(origin: origin, token: token) { dismiss() }
+                    }
+                    .disabled(origin.isBlank || token.isBlank)
+                }
+                .navigationTitle("Workout planning")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                }
+            }
         }
     }
 }

@@ -23,14 +23,18 @@ struct ProposalView: View {
                     .lineLimit(3...8)
                     .textFieldStyle(.roundedBorder)
                     .disabled(!review.editable)
-                Text("Requests are sent to OpenAI for a proposal. This demo uses sample data and sends nothing.")
+                Text(review.live
+                     ? "Include a day. Ask to reduce hamstring sets or plan gentle mobility. Sending shares your request, date, relevant exercises and matching plan title, ID and sets with your server and OpenAI. Confirm separately to save."
+                     : "This demo uses sample data and sends nothing.")
                     .font(.subheadline)
-                Button("Preview proposal") { Task { await review.submit() } }
+                Button(review.live ? "Send and preview" : "Preview proposal") { Task { await review.submit() } }
                     .buttonStyle(.bordered).controlSize(.large)
                     .disabled(!review.editable || review.prompt.isBlank)
                 switch review.phase {
                 case .input: EmptyView()
                 case .loading: ProgressView("Preparing proposal…")
+                case .saving: ProgressView("Saving…")
+                case .saveFailed: Text("Couldn’t save. Check your plans for changes or duplicates and preview again.")
                 case .failed: Label("Couldn’t load a valid proposal. Try again.", systemImage: "exclamationmark.triangle")
                 case .response(let proposal): response(proposal)
                 case .confirmed: Text("Proposal confirmed")
@@ -69,7 +73,7 @@ struct ProposalView: View {
                 Text(proposal.displayDate ?? "").font(.headline)
                 ForEach(proposal.changes(from: review.original), id: \.id) { change in
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(change.id.replacingOccurrences(of: "_", with: " ").capitalized).font(.headline)
+                        Text(review.names[change.id] ?? change.id.replacingOccurrences(of: "_", with: " ").capitalized).font(.headline)
                         if let old = change.oldPosition, let new = change.newPosition, old != new {
                             Text("Position \(old) → \(new)")
                                 .accessibilityLabel("Moved from position \(old) to \(new)")
