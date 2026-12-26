@@ -1143,6 +1143,7 @@ private struct StartPlanButton: View {
     @EnvironmentObject private var store: KinisiStore
     @State private var confirmSwitch = false
     let date: String
+    var useSelectedDate = false
     let start: () -> Void
 
     var body: some View {
@@ -1150,7 +1151,7 @@ private struct StartPlanButton: View {
             if store.activeWorkout != nil { confirmSwitch = true }
             else { start() }
         } label: {
-            Label(date == Day.key() ? "Start workout" : "Start today", systemImage: "play.fill")
+            Label(useSelectedDate || date == Day.key() ? "Start workout" : "Start today", systemImage: "play.fill")
                 .frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.borderedProminent)
@@ -1173,7 +1174,10 @@ struct PlanEditor: View {
     @State private var saving = false
     @State private var prompt: EditorPrompt?
 
-    init(plan: Plan) {
+    private let copying: Bool
+
+    init(plan: Plan, copying: Bool = false) {
+        self.copying = copying
         _plan = State(initialValue: plan)
         let workout = Workout(date: plan.date, title: plan.title)
         _draft = State(initialValue: SessionDraft(workout: workout, moves: DraftMove.make(plan.sets, suggestion: nil)))
@@ -1210,11 +1214,17 @@ struct PlanEditor: View {
                 if strength { exercises }
                 Section("Notes") { TextField("Optional", text: $plan.notes, axis: .vertical) }
                 if plan.id != 0 {
+                    if let saved = store.plans.first(where: { $0.id == plan.id && $0.kind == "strength" }) {
+                        Button("Copy", systemImage: "doc.on.doc") {
+                            store.present(.copy(saved.strengthCopy()))
+                        }.tint(Color.iris)
+                        .disabled(plan != saved || draft.workout.title != saved.title || draft.payload.sets != saved.sets)
+                    }
                     Button("Delete plan", role: .destructive) { prompt = .delete }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Session plan")
+            .navigationTitle(copying ? "Review copy" : "Session plan")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -1222,7 +1232,7 @@ struct PlanEditor: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if canStart {
-                    StartPlanButton(date: plan.date) { write(start: true) }
+                    StartPlanButton(date: plan.date, useSelectedDate: copying) { write(start: true) }
                         .padding(.horizontal).padding(.vertical, 8).background(.bar)
                 }
             }
@@ -1288,11 +1298,10 @@ struct PlanEditor: View {
             defer { saving = false }
             do {
                 if start {
-                    var workout = Workout(date: Day.key(), title: session.title, sets: session.sets, notes: session.notes)
-                    if session.id != 0 { workout.sourcePlanId = session.id }
+                    var workout = session.workoutToStart(on: copying ? session.date : Day.key())
                     // For a title-only plan, keep the plan intact until the first exercise saves.
                     if !workout.sets.isEmpty { workout = try await store.save(workout) }
-                    store.present(.workout(workout))
+                    store.present(.log(workout))
                     return
                 }
                 let route = session.id == 0 ? "plans" : "plans/\(session.id)"
