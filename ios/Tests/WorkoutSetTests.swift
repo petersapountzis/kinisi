@@ -3,7 +3,45 @@ import Foundation
 
 @main
 struct WorkoutSetTests {
+    static func checkCopies() throws {
+        let reps = LiftSet(exercise: "Press", exerciseId: "press", reps: 8, weight: 22.5,
+                           unit: "kg", completed: true, rir: 2)
+        let hold = LiftSet(exercise: "Press", exerciseId: "press", weight: 10,
+                           completed: true, durationSeconds: 30)
+        let blank = LiftSet(exercise: "Custom")
+        let lift = Workout(id: 12, date: "2025-01-01", title: "Upper", garminActivityId: 42,
+                           sets: [reps, hold, blank, reps], notes: "Slow", sourcePlanId: 9)
+        let source = Plan(id: 9, date: lift.date, title: lift.title, status: "completed",
+                          notes: "Slow", sets: lift.sets)
+        var press = reps
+        press.completed = false
+        press.rir = nil
+        var timed = hold
+        timed.completed = false
+        let expected = Plan(date: Day.key(), title: "Upper", notes: "Slow", sets: [press, timed, blank, press])
+        precondition(lift.repeatPlan() == expected && source.strengthCopy() == expected)
+
+        // Cancel an edited review by dropping it, then reopen from the saved source.
+        var review = source.strengthCopy()
+        review.date = "2027-02-10"
+        review.sets.removeFirst()
+        review = source.strengthCopy()
+        precondition(review == expected && source.sets == lift.sets && source.date == lift.date)
+        var moves = DraftMove.make(review.sets, suggestion: nil)
+        precondition(moves.flatMap(\.sets) == expected.sets)
+        moves[1].rows[0].reps = "45"
+        review.date = "2027-02-11"
+        review.sets = moves.flatMap(\.sets)
+        let saved = try JSONDecoder().decode(Plan.self, from: JSONEncoder().encode(review))
+        let started = saved.workoutToStart(on: saved.date)
+        timed.durationSeconds = 45
+        precondition(started == Workout(date: "2027-02-11", title: "Upper",
+                                        sets: [press, timed, blank, press], notes: "Slow"))
+        precondition(source.workoutToStart(on: Day.key()).sourcePlanId == source.id)
+    }
+
     static func main() throws {
+        try checkCopies()
         let first = LiftSet(exercise: "Bench", reps: 10, weight: 100, completed: true, rir: 3)
         let last = LiftSet(exercise: "Bench", reps: 8, weight: 110, completed: true, rir: 1)
         let blank = LiftSet(exercise: "Bench")

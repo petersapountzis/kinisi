@@ -26,9 +26,12 @@ extension Color {
 #endif
 enum DashboardMode: Hashable { case week, month, forecast }
 enum Sheet: Identifiable {
+    case copy(Plan), log(Workout)
     case workout(Workout), suggestion(Suggestion), activity(Activity), plan(Plan), settings
     var id: String {
         switch self {
+        case .copy: "strength-copy"
+        case .log(let w): "log-\(w.id)"
         case .workout(let w): "workout-\(w.id)"
         case .suggestion(let s): "suggestion-\(s.date)"
         case .activity(let a): "activity-\(a.id)"
@@ -83,6 +86,29 @@ struct Plan: Codable, Equatable, Identifiable {
     var kind = "strength", status = "planned", notes = ""
     var sets: [LiftSet] = []
 }
+extension Workout {
+    func repeatPlan() -> Plan {
+        Plan(date: Day.key(), title: title, notes: notes ?? "", sets: sets.map(\.target))
+    }
+}
+
+private extension LiftSet {
+    var target: LiftSet {
+        LiftSet(exercise: exercise, exerciseId: exerciseId, reps: reps, weight: weight,
+                unit: unit, durationSeconds: durationSeconds)
+    }
+}
+
+extension Plan {
+    func strengthCopy() -> Plan {
+        Plan(date: Day.key(), title: title, notes: notes, sets: sets.map(\.target))
+    }
+
+    func workoutToStart(on day: String) -> Workout {
+        Workout(date: day, title: title, sets: sets, notes: notes, sourcePlanId: id == 0 ? nil : id)
+    }
+}
+
 struct Muscle: Codable, Equatable { var id, name, role, group: String }
 struct Exercise: Codable, Equatable, Identifiable {
     var id, name: String

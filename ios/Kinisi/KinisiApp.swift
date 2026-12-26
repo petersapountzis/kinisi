@@ -128,6 +128,8 @@ private struct RootView: View {
                     if a.localDay < Day.key() {
                         SessionRecap(activityID: a.activityId)
                     } else { LogForm(activity: a) }
+                case .copy(let p): PlanEditor(plan: p, copying: true)
+                case .log(let w): WorkoutEditor(workout: w)
                 case .plan(let p): PlanEditor(plan: p)
                 }
             }
@@ -361,7 +363,13 @@ private struct SessionRecap: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true } }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if let workout {
+                        Button("Repeat") { store.present(.copy(workout.repeatPlan())) }
+                            .tint(Color.iris)
+                    }
+                    Button("Edit") { editing = true }
+                }
             }
         }
         .sheet(isPresented: $editing, onDismiss: {
