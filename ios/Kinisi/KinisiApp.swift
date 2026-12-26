@@ -20,10 +20,13 @@ struct KinisiApp: App {
             Group {
                 if complete || resuming {
                     RootView()
-                        .task {
-                            store.updateSchedule()
-                            if phase == .active { await store.refresh(force: false) }
-                            if store.ready && store.activeWorkout == nil { resuming = false }
+                        .onAppear { store.updateSchedule() }
+                        .onChange(of: phase, initial: true) { _, next in
+                            guard next == .active else { return }
+                            Task {
+                                await store.refresh(force: false)
+                                if store.ready && store.activeWorkout == nil { resuming = false }
+                            }
                         }
                 } else {
                     WelcomeView { complete = true }
@@ -32,9 +35,6 @@ struct KinisiApp: App {
                 .environmentObject(store)
                 .preferredColorScheme(appearance == "system" ? nil : (appearance == "dark" ? .dark : .light))
                 .tint(.iris)
-                .onChange(of: phase) { _, next in
-                    if next == .active { Task { await store.refresh(force: false) } }
-                }
         }
     }
 }
