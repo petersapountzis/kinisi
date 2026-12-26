@@ -52,9 +52,17 @@ func LocalDate(today, prompt string) string {
 }
 
 // Require a reduction of training work so symptom relief alone cannot share a plan.
+const trainingWork = `(sets?|reps?|focus|volume|work|workouts?|training|load|intensity|exercises?|sessions?|day)`
+
 var reduction = regexp.MustCompile(`(?i)\b(reduce|less|fewer|decrease|cut|ease|lighten)\s+` +
 	`((back|up|down|on|the|my|planned|tomorrow['’]s|lower|body|hamstrings?)\s+)*` +
-	`(sets?|reps?|focus|volume|work|workouts?|training|load|intensity|exercises?|sessions?|day)\b`)
+	trainingWork + `\b`)
+
+// The muscle must qualify the work being reduced, even when soreness
+// elsewhere in the request mentions the same muscle.
+var hamstringWork = regexp.MustCompile(`(?i)\bhamstrings?\s+` + trainingWork + `$`)
+var lowerSession = regexp.MustCompile(`(?i)\b(lower([ -]body)?|legs?|hamstrings?)\s+(day|session|workout)\b`)
+var conflictingSession = regexp.MustCompile(`(?i)\b(upper|push|pull|cardio|run|running|chest|arms?|shoulders?|day|session|workout)\b`)
 
 // Only attach private session data for a direct request. A conflicting
 // instruction anywhere outside a quoted title vetoes the edit.
@@ -65,7 +73,8 @@ func (r Request) Reduction() bool {
 	prompt := quotedTitle.ReplaceAllString(r.Prompt, " ")
 	match := reduction.FindStringIndex(prompt)
 	return match != nil && directive.MatchString(prompt[:match[0]]) &&
-		strings.Contains(strings.ToLower(prompt), "hamstring") && !conflict.MatchString(prompt)
+		hamstringWork.MatchString(prompt[match[0]:match[1]]) && !conflict.MatchString(prompt) &&
+		!conflictingSession.MatchString(lowerSession.ReplaceAllString(prompt, " "))
 }
 
 var symptoms = regexp.MustCompile(`(?i)\b(tight\w*|rehab\w*|pain\w*|injur\w*|sore\w*)\b`)

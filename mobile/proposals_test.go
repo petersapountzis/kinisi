@@ -17,6 +17,9 @@ import (
 
 const sorenessMobility = "Plan gentle mobility tomorrow to ease mild hamstring soreness"
 
+const unrelatedEdit = "Reduce volume on tomorrow’s upper day. My hamstrings are sore."
+const upperEdit = "Reduce hamstring volume on tomorrow’s upper day."
+const genericEdit = "My hamstrings are sore. Reduce volume on tomorrow’s lower day."
 const negatedEdit = "Plan a new gentle mobility session tomorrow for mild hamstring soreness. Do not reduce sets on my lower day."
 
 type fakePlanner struct{ t *testing.T }
@@ -39,7 +42,8 @@ func (f fakePlanner) Generate(_ context.Context, instructions, input string, sch
 	if strings.Contains(req.Prompt, "refuse") {
 		return nil, errors.New("private failure")
 	}
-	if req.Prompt == negatedEdit {
+	switch req.Prompt {
+	case negatedEdit, unrelatedEdit, upperEdit, genericEdit:
 		f.t.Errorf("expected local clarification, provider called with original=%t", req.Original != nil)
 	}
 	if req.Prompt == sorenessMobility && req.Original != nil {
@@ -121,8 +125,10 @@ func TestPlanning(t *testing.T) {
 	if v := preview(sorenessMobility, coach.CreatePlan); v.Original != nil || !reflect.DeepEqual(list(), before) {
 		t.Fatal("mobility preview included or changed the lower session")
 	}
-	if v := preview(negatedEdit, coach.Clarify); v.Original != nil || !reflect.DeepEqual(list(), before) {
-		t.Fatal("negated edit included or changed the lower session")
+	for _, prompt := range []string{negatedEdit, unrelatedEdit, upperEdit, genericEdit} {
+		if v := preview(prompt, coach.Clarify); v.Original != nil || !reflect.DeepEqual(list(), before) {
+			t.Fatalf("%q included or changed the lower session", prompt)
+		}
 	}
 	preview(rehab, coach.Clarify)
 	preview(mobility+" New numbness", coach.SafetyStop)
