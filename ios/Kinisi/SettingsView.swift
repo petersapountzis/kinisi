@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 struct SettingsView: View {
@@ -185,9 +186,13 @@ struct WelcomeView: View {
                                 Label(provider + " saved", systemImage: "checkmark.circle.fill")
                             } else {
                                 ProviderPicker(provider: $provider, key: $key)
-                                SecureField(provider == "Garmin" ? "Garmin personal key" : "OAuth access token", text: $key)
-                                    .autocorrectionDisabled().textInputAutocapitalization(.never)
-                                    .frame(minHeight: 44)
+                                if provider == "Garmin" {
+                                    SecureField("Garmin personal key", text: $key)
+                                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                                        .frame(minHeight: 44)
+                                } else {
+                                    FitbitSignIn { connected = true }.id(provider)
+                                }
                             }
                             Label("Stored in this iPhone’s Keychain", systemImage: "lock.fill")
                                 .font(.footnote).foregroundStyle(Color.muted)
@@ -199,7 +204,7 @@ struct WelcomeView: View {
             }.scrollDismissesKeyboard(.interactively)
             Button {
                 if step < 2 { step += 1; return }
-                if !connected && !trimmed.isEmpty {
+                if !connected && provider == "Garmin" && !trimmed.isEmpty {
                     do { try Credentials.save(trimmed, provider: provider) }
                     catch { self.error = error.localizedDescription; return }
                 }
@@ -226,24 +231,32 @@ private struct ActivityConnection: View {
     @State private var configured = Credentials.load() != nil
     @State private var key = ""
     @State private var error = ""
-    private var credential: String { provider == "Garmin" ? "personal key" : "OAuth access token" }
-
     var body: some View {
         Section {
             if !configured { ProviderPicker(provider: $provider, key: $key) }
             if configured { Label("Credential saved on this iPhone", systemImage: "checkmark.circle.fill").foregroundStyle(Color.iris) }
-            SecureField(configured ? "Replace " + credential : credential,text:$key)
-                .autocorrectionDisabled().textInputAutocapitalization(.never)
-            Button(key.isEmpty ? "Sync now" : "Save and sync") {
-                do {
-                    if !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        try Credentials.save(key.trimmingCharacters(in:.whitespacesAndNewlines), provider: provider)
-                        key = ""
-                        configured = Credentials.load() != nil
-                    }
+            if provider == "Garmin" {
+                SecureField(configured ? "Replace personal key" : "Garmin personal key", text: $key)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+            } else {
+                FitbitSignIn {
+                    configured = true
+                    store.syncMessage = ""
                     Task { await store.refresh() }
-                } catch { self.error = error.localizedDescription }
-            }.disabled(store.syncing || (!configured && key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                }.id(provider).disabled(store.syncing)
+            }
+            if configured || provider == "Garmin" {
+                Button(key.isEmpty ? "Sync now" : "Save and sync") {
+                    do {
+                        if provider == "Garmin" && !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            try Credentials.save(key.trimmingCharacters(in:.whitespacesAndNewlines), provider: provider)
+                            key = ""
+                            configured = Credentials.load() != nil
+                        }
+                        Task { await store.refresh() }
+                    } catch { self.error = error.localizedDescription }
+                }.disabled(store.syncing || (!configured && key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+            }
             if configured {
                 Button("Disconnect \(provider)",role:.destructive) {
                     do {
@@ -252,7 +265,7 @@ private struct ActivityConnection: View {
                         store.syncMessage = ""
                         key = ""
                     } catch { self.error = error.localizedDescription }
-                }.disabled(store.syncing)
+                }
             }
             if store.syncing { ProgressView("Syncing…") }
             else if !store.syncMessage.isEmpty { Text(store.syncMessage).font(.footnote) }
@@ -260,11 +273,7 @@ private struct ActivityConnection: View {
         } header: {
             Text(configured ? provider : "Activity sync")
         } footer: {
-            if provider == "Garmin" {
-                Text("Kinisi checks for activities on open. Credentials stay in Keychain. Disconnect to change services. Imported history stays on this iPhone.")
-            } else {
-                Text((provider == "Fitbit" ? "Use a Google Health activity and fitness read token." : "Use a WHOOP token with read:workout access.") + " Replace expired tokens here. Disconnecting keeps imported history.")
-            }
+            Text("Kinisi checks for activities on open. Credentials stay in Keychain. Disconnect to change services. Imported history stays on this iPhone.")
         }
         .onChange(of: provider) { _, _ in error = "" }
     }
@@ -276,9 +285,43 @@ private struct ProviderPicker: View {
 
     var body: some View {
         Picker("Service", selection: $provider) {
-            ForEach(Credentials.providers, id: \.self) { Text($0).tag($0) }
+            ForEach(Connection.providers, id: \.self) { Text($0).tag($0) }
         }
         .pickerStyle(.segmented)
         .onChange(of: provider) { _, _ in key = "" }
+    }
+}
+
+private struct FitbitSignIn: View {
+    @Environment(\.webAuthenticationSession) private var browser
+    let connected: () -> Void
+    @State private var busy = false
+    @State private var message = ""
+
+    var body: some View {
+        Button("Sign in with Google for Fitbit") {
+            busy = true
+            message = ""
+        }.frame(minHeight: 44).disabled(busy)
+        .task(id: busy) {
+            guard busy else { return }
+            defer { busy = false }
+            let start = Credentials.session.generation
+            do {
+                let oauth = try OAuth()
+                let url = try await browser.authenticate(using: oauth.authorization, callbackURLScheme: oauth.scheme)
+                let connection = try await oauth.tokens(oauth.exchange(url))
+                try Task.checkCancellation()
+                guard Credentials.session.generation == start else { return }
+                try Credentials.replace(connection)
+                connected()
+            } catch is CancellationError {
+            } catch ASWebAuthenticationSessionError.canceledLogin {
+            } catch {
+                message = (error as? SignInError)?.rawValue ?? "Sign-in failed. Check your connection and try again."
+            }
+        }
+        if busy { ProgressView("Signing in…") }
+        if !message.isEmpty { Text(message).foregroundStyle(.red) }
     }
 }
