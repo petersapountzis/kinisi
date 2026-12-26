@@ -28,6 +28,7 @@ type Engine struct {
 	db      *store.Store
 	api     http.Handler
 	path    string
+	staged  string
 }
 
 var errClosed = errors.New("Kinisi database is closed")
@@ -106,6 +107,10 @@ func (e *Engine) Export(path string) error {
 	if e.db == nil {
 		return errClosed
 	}
+	return e.export(path)
+}
+
+func (e *Engine) export(path string) error {
 	if !filepath.IsAbs(path) {
 		return errors.New("expected an absolute export path")
 	}
@@ -134,6 +139,7 @@ func (e *Engine) Close() error {
 	if e.db == nil {
 		return nil
 	}
+	e.discard()
 	err := e.db.Close()
 	e.db = nil
 	e.api = nil
