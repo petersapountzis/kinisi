@@ -1,4 +1,4 @@
-// Package coachopenai requests structured JSON from the server-side OpenAI Responses API.
+// Package coachopenai requests structured JSON from the OpenAI Responses API.
 package coachopenai
 
 import (
@@ -55,8 +55,12 @@ type Client struct {
 
 // NewClient reads server configuration once.
 func NewClient() (*Client, error) {
-	key := strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
-	model := strings.TrimSpace(os.Getenv("KINISI_OPENAI_MODEL"))
+	return NewConfiguredClient(os.Getenv("OPENAI_API_KEY"), os.Getenv("KINISI_OPENAI_MODEL"))
+}
+
+// NewConfiguredClient accepts credentials explicitly, including a personal key from Keychain.
+func NewConfiguredClient(key, model string) (*Client, error) {
+	key, model = strings.TrimSpace(key), strings.TrimSpace(model)
 	if key == "" || strings.ContainsAny(key, "\r\n") || model == "" {
 		return nil, &Error{Kind: Unconfigured}
 	}

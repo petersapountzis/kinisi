@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action", "message", "sessions"],
+  "properties": {
+    "action": {"type": "string", "enum": ["propose", "clarify", "safety_stop"]},
+    "message": {"type": "string"},
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["date", "kind", "title", "notes", "exercises"],
+        "properties": {
+          "date": {"type": "string"},
+          "kind": {"type": "string", "enum": ["strength", "run"]},
+          "title": {"type": "string"},
+          "notes": {"type": "string"},
+          "exercises": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["exercise_id", "sets", "reps", "seconds", "weight", "unit"],
+              "properties": {
+                "exercise_id": {"type": "string"},
+                "sets": {"type": "integer"},
+                "reps": {"type": ["integer", "null"]},
+                "seconds": {"type": ["integer", "null"]},
+                "weight": {"type": ["number", "null"]},
+                "unit": {"type": "string", "enum": ["lb", "kg"]}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

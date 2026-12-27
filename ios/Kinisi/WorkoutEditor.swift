@@ -1250,6 +1250,7 @@ struct PlanEditor: View {
     @State private var prompt: EditorPrompt?
 
     private let copying: Bool
+    private let onDraftSaved: (() -> Void)?
 
     private let routineID: Int64?
     private var isRoutine: Bool { routineID != nil }
@@ -1258,7 +1259,8 @@ struct PlanEditor: View {
         self.init(plan: routine.plan(on: Day.key()), routineID: routine.id)
     }
 
-    init(plan: Plan, copying: Bool = false, routineID: Int64? = nil) {
+    init(plan: Plan, copying: Bool = false, routineID: Int64? = nil, onDraftSaved: (() -> Void)? = nil) {
+        self.onDraftSaved = onDraftSaved
         self.copying = copying
         self.routineID = routineID
         _plan = State(initialValue: plan)
@@ -1268,7 +1270,7 @@ struct PlanEditor: View {
 
     private var strength: Bool { plan.kind == "strength" }
     private var canStart: Bool {
-        guard !isRoutine && strength && plan.status == "planned" else { return false }
+        guard onDraftSaved == nil && !isRoutine && strength && plan.status == "planned" else { return false }
         // Save changes to an existing run, skipped or completed session before starting it.
         return plan.id == 0 || store.plans.contains { $0.id == plan.id && $0.kind == "strength" && $0.status == "planned" }
     }
@@ -1306,7 +1308,7 @@ struct PlanEditor: View {
                         .disabled(plan != saved || draft.workout.title != saved.title || draft.payload.sets != saved.sets)
                     }
                 }
-                if !isRoutine && strength && draft.total > 0 {
+                if onDraftSaved == nil && !isRoutine && strength && draft.total > 0 {
                     SaveRoutineButton(workout: payload).disabled(draft.issue != nil)
                 }
                 if (routineID ?? plan.id) != 0 {
@@ -1409,9 +1411,16 @@ struct PlanEditor: View {
                     store.present(.log(workout))
                     return
                 }
+                if onDraftSaved != nil && store.plans.contains(where: {
+                    $0.date == session.date && $0.title == session.title && $0.status == "planned"
+                }) {
+                    prompt = .problem("A plan with this name already exists that day. Change the title or date.")
+                    return
+                }
                 let route = session.id == 0 ? "plans" : "plans/\(session.id)"
                 if delete { try await store.write("DELETE", route) }
                 else { try await store.write(session.id == 0 ? "POST" : "PUT", route, session) }
+                onDraftSaved?()
                 dismiss()
             } catch { prompt = .problem(error.localizedDescription) }
         }

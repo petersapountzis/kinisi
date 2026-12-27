@@ -86,13 +86,17 @@ private actor Database {
 enum Credentials {
     @MainActor static let session = TokenSession()
     // Reuse the original Keychain slot so each profile can hold only one connection.
-    static var query: [String:Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Bundle.main.bundleIdentifier ?? "Kinisi", kSecAttrAccount as String:"Garmin"]
+    static func query(_ account: String) -> [String:Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Bundle.main.bundleIdentifier ?? "Kinisi", kSecAttrAccount as String:account]
     }
     static func load() -> Connection? { try? read() }
 
     static func read() throws -> Connection? {
-        var q = query
+        guard let data = try readData(account: "Garmin") else { return nil }
+        return Connection.decode(data)
+    }
+    static func readData(account: String) throws -> Data? {
+        var q = query(account)
         q[kSecReturnData as String] = true
         var value: CFTypeRef?
         let result = SecItemCopyMatching(q as CFDictionary, &value)
@@ -100,7 +104,7 @@ enum Credentials {
         guard result == errSecSuccess, let data = value as? Data else {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(result))
         }
-        return Connection.decode(data)
+        return data
     }
     @MainActor static func replace(_ connection: Connection) throws {
         var next = connection
@@ -116,7 +120,8 @@ enum Credentials {
         try write(key.isEmpty ? nil : Connection(provider: provider, key: key, identifier: UUID().uuidString).encoded())
         session.invalidate()
     }
-    static func write(_ data: Data?) throws {
+    static func write(_ data: Data?, account: String = "Garmin") throws {
+        let query = query(account)
         let q = query as CFDictionary
         var status: OSStatus
         if data == nil {

@@ -71,11 +71,17 @@ npm ci --prefix frontend
 node scripts/dev.mjs
 ```
 
-## Server-side structured planning
+## Generate workouts on iPhone
 
-Set `OPENAI_API_KEY` and `KINISI_OPENAI_MODEL` in the Go server process before calling `coachopenai.NewClient()`. Both are required. Choose a Responses model that supports [strict structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses). Keep credentials out of source control, frontend assets and iPhone builds.
+Open **Profile → OpenAI** and save a [personal API key](https://platform.openai.com/api-keys). Replace or remove it there. Kinisi stores the key in a separate device-only Keychain item. Saving a key does not validate it or contact OpenAI. The iPhone needs no Kinisi server.
 
-`Generate` sends the supplied instructions, input and JSON Schema to OpenAI with `store: false`. Requests have a 60-second timeout, a 4,096-token output limit and a 2 MiB response limit. The caller must validate the returned JSON object and obtain user approval before applying a proposal. This client has no route or workout storage integration.
+Choose **+ → Plan with OpenAI**, describe your goal, and tap **Send and generate**. For example, try “Give me a 45-minute upper body session based on my recent lifts” or “Plan next week around my Sunday run.” Each draft opens in the normal plan editor. Review the date, exercises and loads, then tap **Save** for each session you want to keep. Existing plans are never updated by the generator.
+
+Each request uses your OpenAI API account. The phone sends the prompt, local date, weekly goals, 28 days of completed sets and activity summaries, seven days of upcoming plan titles and targets, and Kinisi’s exercise dictionary. Both windows include today. Existing notes, routes, heart rate and profile name are excluded. Only include information in prompts and plan titles that you want to share.
+
+The on-device Go bridge calls the Responses API with `gpt-4.1-mini`, strict [structured output](internal/coach/schedule.schema.json) and `store: false`. It validates up to seven new strength or run sessions over the next 28 days. Run instructions use plan notes. A clarification or safety response has no saveable sessions. Review model suggestions before training.
+
+Rebuild with `bash scripts/build-mobile.sh` after changing the bridge. Run `go test ./mobile -run Planner` and the command in [WorkoutPlannerTests.swift](ios/Tests/WorkoutPlannerTests.swift) for synthetic tests that make no live API requests.
 
 ## Releases
 
