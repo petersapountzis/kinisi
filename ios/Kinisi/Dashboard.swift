@@ -365,10 +365,8 @@ private struct SessionButtonStyle: ButtonStyle {
 }
 
 private struct SessionSpotlight: View {
-    let resume: Workout?
-    let pendingPlan: Plan?
-    let upcoming: Suggestion?
-    let route: Plan?
+    let days: [SpotlightDay]
+    @State private var selected: String?
     @EnvironmentObject private var store: KinisiStore
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -454,26 +452,77 @@ private struct SessionSpotlight: View {
         }
     }
 
-    var body: some View {
-        VStack(alignment: .leading) {
-            if let resume { active(resume) }
-            else if let plan = pendingPlan {
-                Button { store.present(.plan(plan)) } label: {
-                    HStack {
-                        heading("Today", title: plan.title, detail: "Review plan")
-                        Image(systemName: "chevron.right").foregroundStyle(Color.muted)
+    private func picker(_ current: SpotlightDay) -> some View {
+        HStack(spacing: 2) {
+            ForEach(days) { day in
+                let chosen = current.id == day.id
+                Button { selected = day.id } label: {
+                    VStack(spacing: 3) {
+                        Text(day.date, format: .dateTime.weekday(.abbreviated))
+                            .font(.caption2.weight(.medium))
+                        Text(day.date, format: .dateTime.day()).font(.subheadline.bold())
+                        Circle().frame(width: 4, height: 4).opacity(day.hasSession ? 1 : 0)
                     }
-                }.foregroundStyle(Color.ink)
-            } else if let route, upcoming.map({ route.date < $0.date }) ?? true {
-                Button { store.present(.plan(route)) } label: {
-                    HStack {
-                        heading("Suggested · " + dayLabel(route.date), title: route.title, detail: "Review run")
-                        Image(systemName: "figure.run").font(.largeTitle).foregroundStyle(Color.gold)
-                        Image(systemName: "chevron.right").foregroundStyle(Color.muted)
-                    }
-                }.foregroundStyle(Color.ink)
-            } else if let draft = upcoming { suggested(draft) }
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .foregroundStyle(chosen ? Color.paper : Color.ink)
+                    .background(chosen ? Color.ink : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel(dayLabel(day.id))
+                .accessibilityValue(day.workout?.title ?? day.plan?.title ?? day.suggestion?.title ?? day.run?.title ?? (day.completed ? "Completed" : "Open day"))
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
         }
+    }
+
+    private func planned(_ plan: Plan, suggested: Bool) -> some View {
+        Button { store.present(.plan(plan)) } label: {
+            HStack {
+                let detail = plan.sets.isEmpty ? "Review plan" : "\(Set(plan.sets.map(\.exercise)).count) exercises · \(plan.sets.count) sets"
+                heading((suggested ? "Suggested · " : "Planned · ") + dayLabel(plan.date),
+                        title: plan.title, detail: detail)
+                if plan.kind == "run" {
+                    Image(systemName: "figure.run").font(.largeTitle).foregroundStyle(Color.gold)
+                }
+                Image(systemName: "chevron.right").foregroundStyle(Color.muted)
+            }.multilineTextAlignment(.leading)
+        }.foregroundStyle(Color.ink)
+    }
+
+    @ViewBuilder private func content(_ day: SpotlightDay) -> some View {
+        if let workout = day.workout {
+            if workout.date == Day.key() { active(workout) }
+            else {
+                Button { store.present(.workout(workout)) } label: {
+                    heading("Scheduled · " + dayLabel(day.id), title: workout.title,
+                            detail: "\(workout.sets.count) sets · Review workout")
+                }.foregroundStyle(Color.ink)
+            }
+        } else if let plan = day.plan { planned(plan, suggested: false) }
+        else if let draft = day.suggestion { suggested(draft) }
+        else if let run = day.run { planned(run, suggested: true) }
+        else {
+            heading(dayLabel(day.id), title: day.completed ? "Training complete" : "Open day",
+                    detail: day.completed ? "No more sessions planned" : "No workout scheduled")
+            if !day.completed {
+                Button("Plan a workout", systemImage: "calendar.badge.plus") {
+                    store.present(.plan(Plan(date: day.id, title: "")))
+                }.frame(minHeight: 44)
+            }
+        }
+    }
+
+    var body: some View {
+        let next = days.first(where: \.hasSession)
+        VStack(alignment: .leading, spacing: 14) {
+            if let day = days.first(where: { $0.id == selected }) ?? next ?? days.first {
+                picker(day)
+                content(day)
+            }
+        }
+        .onChange(of: next?.id) { selected = nil }
+        .sensoryFeedback(.selection, trigger: selected)
         .font(.subheadline.bold()).buttonStyle(SessionButtonStyle())
         .padding(18)
         .background(
@@ -827,8 +876,6 @@ struct Dashboard: View {
             if let selection { return day.id == selection }
             return mode == .forecast || canMove || !day.empty
         }
-        let today = days.first { $0.id == Day.key() }
-        let route = week.routes.keys.min().flatMap { week.routes[$0] }
         let linked = Set(days.flatMap(\.workouts).compactMap(\.garminActivityId))
         VStack(spacing: 0) {
             Picker("Training view", selection: $mode) {
@@ -842,15 +889,13 @@ struct Dashboard: View {
             .sensoryFeedback(.selection, trigger: mode)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if mode == .week && offset == 0 {
+                        let highlights = store.sessions.highlights(from: Date(), workouts: store.workouts,
+                            plans: store.plans, activities: store.activities, suggestions: week.suggestions, routes: week.routes)
+                        SessionSpotlight(days: highlights)
+                    }
                     periodNav(days)
                     if mode == .week && offset == 0 {
-                        let resume = store.sessions.spotlight(today: today?.workouts ?? [])
-                        let plan = today.flatMap {
-                            store.sessions.pendingPlan($0.plans, workouts: $0.workouts, activities: $0.activities)
-                        }
-                        if resume != nil || !week.suggestions.isEmpty || route != nil || plan != nil {
-                            SessionSpotlight(resume: resume, pendingPlan: plan, upcoming: week.suggestions.first, route: route)
-                        }
                         goalPanel(week, days: days)
                     }
                     if mode != .forecast {

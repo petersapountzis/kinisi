@@ -314,11 +314,20 @@ private struct CoachView: View {
                         }
                         if let pending {
                             question(pending)
-                            ProgressView("Planning…")
                         }
                         if !problem.isEmpty { Text(problem).foregroundStyle(.red).font(.callout) }
                         Color.clear.frame(height: 1).id("end")
                     }.padding().frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .overlay(alignment: .center) {
+                    if pending != nil {
+                        ProgressView("Planning…")
+                            .font(.subheadline.weight(.medium))
+                            .tint(Color.iris)
+                            .padding(22)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                            .allowsHitTesting(false)
+                    }
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: history?.activeID, initial: true) {

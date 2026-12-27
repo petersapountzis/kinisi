@@ -393,7 +393,50 @@ enum ScheduledSession: Codable, Equatable {
     }
 }
 
+struct SpotlightDay: Identifiable {
+    let date: Date
+    var id: String { Day.key(date) }
+    var workout: Workout?
+    var plan: Plan?
+    var suggestion: Suggestion?
+    var run: Plan?
+    var completed = false
+    var hasSession: Bool { workout != nil || plan != nil || suggestion != nil || run != nil }
+}
+
 extension WorkoutSessions {
+    // Use the rolling forecast window, including days beyond Sunday.
+    func highlights(from start: Date, workouts: [Workout], plans: [Plan], activities: [Activity],
+                    suggestions: [Suggestion], routes: [String: Plan]) -> [SpotlightDay] {
+        let calendar = Calendar(identifier: .gregorian)
+        let lifts = Dictionary(grouping: workouts, by: \.date)
+        let imports = Dictionary(grouping: activities, by: \.localDay)
+        let scheduled = Dictionary(grouping: plans, by: \.date)
+        return (0..<7).compactMap { offset -> SpotlightDay? in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
+            var item = SpotlightDay(date: date)
+            let key = item.id
+            let sessions = lifts[key] ?? []
+            let synced = imports[key] ?? []
+            let saved = scheduled[key] ?? []
+            item.workout = offset == 0 ? spotlight(today: sessions) : sessions.first {
+                !isFinished($0) && !$0.sets.isEmpty && !$0.sets.contains(where: \.completed)
+            }
+            let outstanding = saved.filter { plan in
+                !sessions.contains { $0.sourcePlanId == plan.id }
+            }
+            item.plan = pendingPlan(outstanding, workouts: sessions, activities: synced)
+            item.completed = sessions.contains { isFinished($0) || $0.sets.contains(where: \.completed) }
+                || synced.contains { $0.strength || $0.running }
+                || saved.contains { $0.status == "completed" }
+            if !item.completed && !saved.contains(where: { $0.status == "skipped" }) {
+                item.suggestion = suggestions.first { $0.date == key }
+                item.run = routes[key]
+            }
+            return item
+        }
+    }
+
     func pendingPlan(_ plans: [Plan], workouts: [Workout], activities: [Activity]) -> Plan? {
         plans.first { plan in
             guard plan.status == "planned" else { return false }
