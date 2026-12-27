@@ -237,8 +237,25 @@ func ValidateBackupReads(ctx context.Context, conn *sql.DB) error {
 	// cannot hide overflow in a displayed subset of workouts.
 	var volume float64
 	for _, workout := range workouts {
+		// Recap sums are independent of load, including timed and bodyweight sets.
+		var reps, duration int
 		for _, set := range workout.Sets {
-			if set.Completed == nil || !*set.Completed || set.Weight == nil || set.Reps == nil {
+			if set.Completed == nil || !*set.Completed {
+				continue
+			}
+			if n := set.Reps; n != nil {
+				if *n < 0 || *n > math.MaxInt-reps {
+					return fmt.Errorf("workout %d reps exceed display range", workout.ID)
+				}
+				reps += *n
+			}
+			if n := set.DurationSeconds; n != nil {
+				if *n < 0 || *n > math.MaxInt-duration {
+					return fmt.Errorf("workout %d duration exceeds display range", workout.ID)
+				}
+				duration += *n
+			}
+			if set.Weight == nil || set.Reps == nil {
 				continue
 			}
 			pounds := *set.Weight
@@ -294,6 +311,20 @@ func ValidateBackupReads(ctx context.Context, conn *sql.DB) error {
 			if set.Completed == nil {
 				return fmt.Errorf("plan %d target lacks completed flag", plan.ID)
 			}
+		}
+	}
+	routines, err := s.Routines(ctx)
+	if err := checkRecords(routines, err); err != nil {
+		return fmt.Errorf("unreadable routines: %w", err)
+	}
+	for _, routine := range routines {
+		for _, set := range routine.Sets {
+			if set.Completed == nil || *set.Completed {
+				return fmt.Errorf("invalid routine %d completion flag", routine.ID)
+			}
+		}
+		if err := routine.Validate(); err != nil {
+			return fmt.Errorf("invalid routine %d: %w", routine.ID, err)
 		}
 	}
 	if err := checkRecords(s.Food(ctx, "", end)); err != nil {

@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/petersapountzis/kinisi/internal/garmin"
 	"github.com/petersapountzis/kinisi/internal/training"
 )
 
@@ -95,5 +97,35 @@ func TestMobileErrors(t *testing.T) {
 	}
 	if err := e.Sync(""); err == nil {
 		t.Fatal("missing Garmin key allowed")
+	}
+}
+
+func TestRetiredProviderKeepsImportedHistory(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "history.db")
+	old, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := garmin.Activity{ID: 2<<51 | 42, Name: "WHOOP · running", StartLocal: "2026-12-23 20:00:00"}
+	run.Type.Key = "running"
+	if err := old.db.ImportActivities(ctx, []garmin.Activity{run}); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	app, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	if err := app.SyncProvider("WHOOP", "legacy"); err == nil || err.Error() != "invalid activity provider or token" {
+		t.Fatalf("expected unsupported provider, got %v", err)
+	}
+	rows, err := app.db.Activities(ctx, "2026-12-22", "2026-12-24")
+	if err != nil || len(rows) != 1 || rows[0].ID != run.ID || rows[0].Name != run.Name {
+		t.Fatalf("lost imported history: %v %v", rows, err)
 	}
 }

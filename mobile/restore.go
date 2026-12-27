@@ -132,9 +132,9 @@ func validateBackup(uri string) (string, error) {
 	if err = store.ValidateBackupReads(ctx, candidate); err != nil {
 		return "", err
 	}
-	var workouts, activities, plans int
-	err = candidate.QueryRow("SELECT (SELECT count(*) FROM workouts),(SELECT count(*) FROM garmin_activities),(SELECT count(*) FROM planned_sessions)").Scan(&workouts, &activities, &plans)
-	return fmt.Sprintf("Workouts: %d, activities: %d, plans: %d", workouts, activities, plans), err
+	var workouts, activities, plans, routines int
+	err = candidate.QueryRow("SELECT (SELECT count(*) FROM workouts),(SELECT count(*) FROM garmin_activities),(SELECT count(*) FROM planned_sessions),(SELECT count(*) FROM routines)").Scan(&workouts, &activities, &plans, &routines)
+	return fmt.Sprintf("Workouts: %d, activities: %d, plans: %d, routines: %d", workouts, activities, plans, routines), err
 }
 
 func checkIntegrity(conn *sql.DB) error {
@@ -188,7 +188,7 @@ func (e *Engine) Restore(recovery string) error {
 		return err
 	}
 	defer tx.Rollback()
-	tables := []string{"garmin_activities", "workouts", "sets", "automatic_strength_links", "planned_sessions", "food_entries", "garmin_sync_state"}
+	tables := []string{"garmin_activities", "workouts", "sets", "automatic_strength_links", "planned_sessions", "food_entries", "garmin_sync_state", "routines"}
 	for i := len(tables) - 1; i >= 0; i-- {
 		if _, err = tx.Exec("DELETE FROM main." + tables[i]); err != nil {
 			return err

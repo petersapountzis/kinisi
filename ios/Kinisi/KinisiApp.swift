@@ -2,7 +2,13 @@ import SwiftUI
 
 @main
 struct KinisiApp: App {
-    @StateObject private var store = KinisiStore()
+    @StateObject private var store: KinisiStore
+
+    init() {
+        let store = KinisiStore()
+        store.registerRefresh()
+        _store = StateObject(wrappedValue: store)
+    }
     @Environment(\.scenePhase) private var phase
     @AppStorage("appearance") private var appearance = "system"
 
@@ -14,9 +20,13 @@ struct KinisiApp: App {
             Group {
                 if complete || resuming {
                     RootView()
-                        .task {
-                            await store.refresh(force: false)
-                            if store.ready && store.activeWorkout == nil { resuming = false }
+                        .onAppear { store.updateSchedule() }
+                        .onChange(of: phase, initial: true) { _, next in
+                            guard next == .active else { return }
+                            Task {
+                                await store.refresh(force: false)
+                                if store.ready && store.activeWorkout == nil { resuming = false }
+                            }
                         }
                 } else {
                     WelcomeView { complete = true }
@@ -25,8 +35,8 @@ struct KinisiApp: App {
                 .environmentObject(store)
                 .preferredColorScheme(appearance == "system" ? nil : (appearance == "dark" ? .dark : .light))
                 .tint(.iris)
-                .onChange(of: phase) { _, next in
-                    if next == .active && store.ready { Task { await store.refresh(force: false) } }
+                .onChange(of: phase, initial: true) { _, next in
+                    RestTimer.shared.setActive(next == .active)
                 }
         }
     }
@@ -100,6 +110,7 @@ private struct RootView: View {
                             Button("Resume " + active.title, systemImage: "play.fill") { store.present(.workout(active)) }
                         }
                         Button("Log workout", systemImage:"dumbbell") { store.present(.workout(Workout(date:Day.key(),title:""))) }
+                        Button("Strength routines", systemImage: "list.bullet.rectangle") { store.present(.routines) }
                         Button("Plan session", systemImage:"calendar.badge.plus") { store.present(.plan(Plan(date:Day.key(),title:""))) }
                     } label: {
                         Image(systemName:"plus.circle.fill").font(.title2).foregroundStyle(Color.ink)
@@ -113,11 +124,14 @@ private struct RootView: View {
                         SessionRecap(workoutID: w.id)
                     } else { WorkoutEditor(workout: w) }
                 case .suggestion(let s): WorkoutEditor(workout:Workout(date:s.date,title:s.title),suggestion:s)
+                case .routines: RoutineLibrary()
                 case .settings: SettingsView()
                 case .activity(let a):
                     if a.localDay < Day.key() {
                         SessionRecap(activityID: a.activityId)
                     } else { LogForm(activity: a) }
+                case .copy(let p): PlanEditor(plan: p, copying: true)
+                case .log(let w): WorkoutEditor(workout: w)
                 case .plan(let p): PlanEditor(plan: p)
                 }
             }
@@ -212,7 +226,7 @@ private struct SessionRecap: View {
         let lifts = store.workouts.filter { $0.date < today }
         let linked = Set(lifts.compactMap(\.garminActivityId))
         var items = lifts.map { ($0.date, Entry.lift($0.id)) }
-        for a in store.activities where a.localDay < today && (!linked.contains(a.id) || selected == .imported(a.id)) {
+        for a in store.activities where a.localDay < today && (!a.linked(to: linked) || selected == .imported(a.id)) {
             items.append((a.startTimeLocal, .imported(a.id)))
         }
         return items.sorted { $0.0 < $1.0 }.map { $0.1 }
@@ -247,7 +261,7 @@ private struct SessionRecap: View {
 
     private var activity: Activity? {
         guard let id = activityID ?? workout?.garminActivityId else { return nil }
-        return store.activities.first { $0.activityId == id }
+        return store.imports.all.first { $0.activityId == id }
     }
 
     private func metric(_ label: String, _ value: String) -> some View {
@@ -351,7 +365,13 @@ private struct SessionRecap: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true } }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if let workout {
+                        Button("Repeat") { store.present(.copy(workout.repeatPlan())) }
+                            .tint(Color.iris)
+                    }
+                    Button("Edit") { editing = true }
+                }
             }
         }
         .sheet(isPresented: $editing, onDismiss: {

@@ -26,13 +26,17 @@ extension Color {
 #endif
 enum DashboardMode: Hashable { case week, month, forecast }
 enum Sheet: Identifiable {
-    case workout(Workout), suggestion(Suggestion), activity(Activity), plan(Plan), settings
+    case copy(Plan), log(Workout)
+    case workout(Workout), suggestion(Suggestion), activity(Activity), plan(Plan), routines, settings
     var id: String {
         switch self {
+        case .copy: "strength-copy"
+        case .log(let w): "log-\(w.id)"
         case .workout(let w): "workout-\(w.id)"
         case .suggestion(let s): "suggestion-\(s.date)"
         case .activity(let a): "activity-\(a.id)"
         case .plan(let p): "plan-\(p.id)"
+        case .routines: "routines"
         case .settings: "settings"
         }
     }
@@ -71,6 +75,7 @@ struct LiftSet: Codable, Equatable {
 struct ActivityType: Codable, Equatable { var typeKey: String }
 struct Activity: Codable, Equatable, Identifiable {
     var id: Int64 { activityId }
+    var alternateIDs: [Int64]? = nil
     var activityId: Int64
     var activityName, startTimeLocal, notes: String
     var activityType: ActivityType
@@ -82,6 +87,56 @@ struct Plan: Codable, Equatable, Identifiable {
     var kind = "strength", status = "planned", notes = ""
     var sets: [LiftSet] = []
 }
+extension Workout {
+    func repeatPlan() -> Plan {
+        Plan(date: Day.key(), title: title, notes: notes ?? "", sets: sets.map(\.target))
+    }
+}
+
+private extension LiftSet {
+    var target: LiftSet {
+        LiftSet(exercise: exercise, exerciseId: exerciseId, reps: reps, weight: weight,
+                unit: unit, durationSeconds: durationSeconds)
+    }
+}
+
+extension Plan {
+    func strengthCopy() -> Plan {
+        Plan(date: Day.key(), title: title, notes: notes, sets: sets.map(\.target))
+    }
+
+    func workoutToStart(on day: String) -> Workout {
+        Workout(date: day, title: title, sets: sets, notes: notes, sourcePlanId: id == 0 ? nil : id)
+    }
+}
+
+struct Routine: Codable, Identifiable {
+    var id: Int64 = 0
+    var title, notes: String
+    var sets: [LiftSet]
+
+    init(_ workout: Workout) {
+        title = workout.title
+        notes = workout.notes ?? ""
+        sets = workout.sets.map(\.target)
+    }
+
+    func duplicate() -> Routine {
+        var copy = self
+        copy.id = 0
+        copy.title += " copy"
+        return copy
+    }
+
+    func plan(on date: String) -> Plan {
+        Plan(date: date, title: title, notes: notes, sets: sets)
+    }
+
+    func workoutToday() -> Workout {
+        Workout(date: Day.key(), title: title, sets: sets, notes: notes)
+    }
+}
+
 struct Muscle: Codable, Equatable { var id, name, role, group: String }
 struct Exercise: Codable, Equatable, Identifiable {
     var id, name: String
@@ -127,6 +182,16 @@ struct WorkoutSessions {
         workouts.first { activeID > 0 && $0.id == activeID && canResume($0) }
     }
 
+    func restoreEditor(in workouts: [Workout]) -> Workout? {
+        guard defaults.bool(forKey: "editorOpen") else { return nil }
+        guard let workout = active(in: workouts) else {
+            defaults.set(false, forKey: "editorOpen")
+            finishRest()
+            return nil
+        }
+        return workout
+    }
+
     func spotlight(today: [Workout]) -> Workout? {
         active(in: today) ?? today.first(where: canResume)
     }
@@ -144,7 +209,8 @@ struct WorkoutSessions {
     }
 
     func closeEditor(_ id: Int64) {
-        guard activeID == id, id > 0 else { return }
+        // A completed first save can start rest without claiming the resume ID.
+        guard activeID == 0 || activeID == id || !defaults.bool(forKey: "editorOpen") else { return }
         defaults.set(false, forKey: "editorOpen")
         finishRest()
     }

@@ -44,6 +44,10 @@ func (w *Workout) Validate() error {
 	if _, err := time.Parse("2006-01-02", w.Date); err != nil {
 		return errors.New("enter a valid date")
 	}
+	return w.validateTargets()
+}
+
+func (w *Workout) validateTargets() error {
 	if len(w.Title) == 0 || len(w.Title) > 100 {
 		return errors.New("title must be between 1 and 100 characters")
 	}

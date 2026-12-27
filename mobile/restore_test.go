@@ -44,12 +44,16 @@ func TestRestore(t *testing.T) {
         INSERT INTO garmin_activities(id,name,activity_type,started_local,started_gmt)
         VALUES(42,'Morning','running','2026-01-02 09:00:00','2026-01-02 09:00:00');
         INSERT INTO planned_sessions(date,title,kind,status) VALUES('2026-01-03','Race','run','planned');
+        INSERT INTO routines(title,notes,targets) VALUES('Legs','','[{"exercise":"Squat","unit":"lb","reps":5,"weight":10,"completed":false}]');
         INSERT INTO workouts(date,title) VALUES('2026-01-02','Original')`)
 	if err = e.Export(backup); err != nil {
 		t.Fatal(err)
 	}
-	exec(live, "UPDATE workouts SET title='Recent'; DELETE FROM planned_sessions; DELETE FROM garmin_activities")
+	exec(live, "UPDATE workouts SET title='Recent'; DELETE FROM routines; DELETE FROM planned_sessions; DELETE FROM garmin_activities")
 	for name, mutation := range map[string]string{
+		"overflow recap reps":      "INSERT INTO sets(workout_id,position,exercise,reps,weight,unit,completed) SELECT id,0,'Squat',5000000000000000000,0,'lb',1 FROM workouts UNION ALL SELECT id,1,'Squat',5000000000000000000,0,'lb',1 FROM workouts",
+		"overflow recap time":      "INSERT INTO sets(workout_id,position,exercise,duration_seconds,unit,completed) SELECT id,0,'Plank',5000000000000000000,'lb',1 FROM workouts UNION ALL SELECT id,1,'Plank',5000000000000000000,'lb',1 FROM workouts",
+		"null routine targets":     "UPDATE routines SET targets='null'",
 		"invalid reps":             "INSERT INTO sets(workout_id,position,exercise,reps,unit) SELECT id,0,'Squat','oops','lb' FROM workouts",
 		"null targets":             "UPDATE planned_sessions SET targets='null'",
 		"missing completed":        `UPDATE planned_sessions SET targets='[{"exercise":"Squat","unit":"lb","reps":5}]'`,
@@ -92,7 +96,7 @@ func TestRestore(t *testing.T) {
 	stage := func() {
 		t.Helper()
 		preview, err := e.StageRestore(backup)
-		if err != nil || preview != "Workouts: 1, activities: 1, plans: 1" {
+		if err != nil || preview != "Workouts: 1, activities: 1, plans: 1, routines: 1" {
 			t.Fatalf("%q %v", preview, err)
 		}
 		check(e, "Recent")
@@ -122,7 +126,7 @@ func TestRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(e, "Original")
-	for route, expected := range map[string]string{"plans": "Race", "activities": "Morning"} {
+	for route, expected := range map[string]string{"routines": "Legs", "plans": "Race", "activities": "Morning"} {
 		body, err := e.Request("GET", "/api/"+route+"?from=2026-01-01&to=2026-12-31", "")
 		if err != nil || !strings.Contains(body, expected) {
 			t.Fatalf("%s %v", body, err)

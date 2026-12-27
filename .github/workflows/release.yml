@@ -1,0 +1,66 @@
+name: Release
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ios/bind/go.mod
+          cache-dependency-path: |
+            go.sum
+            ios/bind/go.sum
+      - run: bash scripts/build-mobile.sh
+      - name: Build iPhone app and widget
+        run: |
+          xcodebuild -project ios/Kinisi.xcodeproj -scheme Kinisi -configuration Release \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Kinisi" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+      - id: version
+        name: Verify release version
+        run: |
+          app="$RUNNER_TEMP/Kinisi/Build/Products/Release-iphonesimulator/Kinisi.app"
+          version=$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          for key in CFBundleVersion CFBundleShortVersionString; do
+            test "$(plutil -extract "$key" raw "$app/Info.plist")" = "$(plutil -extract "$key" raw "$app"/PlugIns/*.appex/Info.plist)"
+          done
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [checks, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    concurrency: kinisi-release
+    steps:
+      - name: Publish the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.ios.outputs.version }}
+        run: |
+          latest=$(gh release view --json tagName --jq .tagName)
+          test "$latest" != "$TAG"
+          test "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)" = "$TAG"
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if ! gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"; then
+            test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          fi
+          gh release create "$TAG" --verify-tag --generate-notes --notes-start-tag "$latest" --title "Kinisi $TAG"
