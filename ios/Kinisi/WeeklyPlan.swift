@@ -98,7 +98,7 @@ private struct RunProfile {
 // Use counts for an entire sport when some sessions lack miles or set records.
 struct TrainingLoad {
     var summary = "No sessions"
-    var detail = "No runs or lifts logged in the last seven days."
+    var detail = "0 runs · 0 lifts"
     var elevated = false
 
     init(activities: [Activity], workouts: [Workout], ending end: Date) {
@@ -131,7 +131,7 @@ struct TrainingLoad {
         let weeks = sports.compactMap { $0.lastIndex(where: { $0 > 0 }) }.min() ?? 0
         guard weeks >= 2, sports.allSatisfy({ $0.dropFirst().prefix(weeks).filter { $0 > 0 }.count >= 2 }) else {
             summary = "Learning baseline"
-            detail = totals + ". Log each sport in at least two prior weeks for a comparison."
+            detail = totals
             return
         }
         let ratios = sports.map { $0[0] * Double(weeks) / $0.dropFirst().prefix(weeks).reduce(0, +) }
@@ -139,7 +139,7 @@ struct TrainingLoad {
         elevated = ratio > 1.2
         let change = ((ratio - 1) * 100).rounded()
         summary = change == 0 ? "At usual volume" : String(format: "%+.0f%% vs usual", change)
-        detail = totals + " vs the prior \(weeks) weeks." + (sports.count == 2 ? " Both sports count equally." : "")
+        detail = totals + " vs. prior \(weeks) weeks"
     }
 }
 
@@ -290,11 +290,9 @@ struct WeeklyPlan {
         let budget = max(0, unallocated - bookings.compactMap(\.plannedMiles).reduce(0,+))
         let share = budget / Double(max(1, left + unknown))
         if mileGoal > 0 && unallocated < 0.05 {
-            message = "Mileage goal reached."
             return
         }
         if left == 0 || (mileGoal > 0 && budget < 0.05) {
-            message = bookings.isEmpty ? "Run goal reached." : "Your remaining runs are on the calendar."
             return
         }
         let candidates = (index..<7).filter { !busy.contains(keys[$0]) }
@@ -354,11 +352,11 @@ struct WeeklyPlan {
         if best.count < left {
             message = "Only \(best.count) of \(left) remaining runs fit on open days."
         } else if limited {
-            message = "Distances are capped to avoid cramming missed miles into one run."
+            message = "Run distances capped"
         } else if mileGoal > 0 {
             message = String(format: "%.1f mi left this week", unallocated)
-        } else {
-            message = typical > 0 ? "Based on your median run over eight weeks." : "Choose a distance when you add a run."
+        } else if typical == 0 {
+            message = "Choose a run distance."
         }
     }
 }

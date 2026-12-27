@@ -331,7 +331,7 @@ private struct RunningTrend: View {
                               selection: snapped(pace, cursor: $cursor)).frame(height: 114)
                 }
             } else {
-                Text("Runs with recorded distance and duration will appear here.").font(.subheadline).foregroundStyle(Color.muted)
+                Text("No runs with pace data.").font(.subheadline).foregroundStyle(Color.muted)
             }
         }
     }
@@ -419,8 +419,8 @@ private struct ConsistencyGrid: View {
 struct TrainingProgressView: View {
     @EnvironmentObject private var store: KinisiStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private enum Focus: String, CaseIterable { case strength = "Strength", running = "Running", overview = "Overview" }
-    @State private var focus = Focus.strength
+    private enum Focus: String, CaseIterable { case overview = "Overview", strength = "Strength", running = "Running" }
+    @State private var focus = Focus.overview
     @State private var period = ProgressPeriod.month
     @State private var offset = 0
 

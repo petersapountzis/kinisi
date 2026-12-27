@@ -784,7 +784,7 @@ struct Dashboard: View {
     }
 
     private func shift(to newOffset: Int) {
-        selection = mode == .month && newOffset == 0 ? Day.key() : nil
+        selection = nil
         offset = newOffset
     }
 
