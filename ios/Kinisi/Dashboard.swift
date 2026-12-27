@@ -725,7 +725,7 @@ struct TrainingReport: View {
 
 struct Dashboard: View {
     @State private var calendarVisible = false
-    @State private var calendarMode = DashboardMode.month
+    @State private var calendarMode = DashboardMode.forecast
     private var mode: DashboardMode { calendarVisible ? calendarMode : .week }
     @EnvironmentObject private var store: KinisiStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -784,7 +784,7 @@ struct Dashboard: View {
     }
 
     private func shift(to newOffset: Int) {
-        selection = nil
+        selection = mode == .month && newOffset == 0 ? Day.key() : nil
         offset = newOffset
     }
 
@@ -953,8 +953,14 @@ struct Dashboard: View {
                     }
                 }
                 if day.empty {
-                    Text(day.id >= Day.key() ? "Open day" : "No activity logged")
-                        .font(.subheadline).foregroundStyle(Color.muted).frame(minHeight: 44)
+                    if mode == .forecast {
+                        Button { store.present(.plan(Plan(date: day.id, title: ""))) } label: {
+                            Label("Plan a workout", systemImage: "plus.circle").font(.subheadline).frame(minHeight: 44)
+                        }
+                    } else {
+                        Text(day.id >= Day.key() ? "Open day" : "No activity logged")
+                            .font(.subheadline).foregroundStyle(Color.muted).frame(minHeight: 44)
+                    }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.padding(.vertical, 4)
@@ -1030,7 +1036,9 @@ struct Dashboard: View {
                         .frame(minHeight: 40)
                 }
                 Spacer()
-                if mode != .forecast {
+                if mode == .forecast {
+                    periodNav(days)
+                } else {
                     NavigationLink {
                         TrainingReport(dates: days.filter { selection == nil || $0.id == selection }.map(\.date), week: nil)
                     } label: {
@@ -1038,7 +1046,7 @@ struct Dashboard: View {
                     }
                 }
             }
-            periodNav(days)
+            if mode != .forecast { periodNav(days) }
             if mode == .month { monthGrid(days) }
             if mode == .week { chart(days) }
         }
@@ -1056,18 +1064,20 @@ struct Dashboard: View {
             return mode == .forecast || showDropTargets || !day.empty
         }
         return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(calendarVisible || selection != nil ? "Sessions" : "Recent sessions").font(.headline)
-                Spacer()
-                if let selection {
-                    if calendarVisible {
-                        Button { store.present(.plan(Plan(date: selection, title: ""))) } label: {
-                            Image(systemName: "calendar.badge.plus").frame(width: 44, height: 44)
-                        }.accessibilityLabel("Plan on selected day")
+            if mode != .forecast {
+                HStack {
+                    Text(calendarVisible || selection != nil ? "Sessions" : "Recent sessions").font(.headline)
+                    Spacer()
+                    if let selection {
+                        if calendarVisible {
+                            Button { store.present(.plan(Plan(date: selection, title: ""))) } label: {
+                                Image(systemName: "calendar.badge.plus").frame(width: 44, height: 44)
+                            }.accessibilityLabel("Plan on selected day")
+                        }
+                        Button("All days") { self.selection = nil }.font(.subheadline)
+                    } else if !calendarVisible {
+                        Button("View calendar") { calendarVisible = true }.font(.subheadline)
                     }
-                    Button("All days") { self.selection = nil }.font(.subheadline)
-                } else if !calendarVisible {
-                    Button("View calendar") { calendarVisible = true }.font(.subheadline)
                 }
             }
             if visible.isEmpty { Text("No sessions logged.").foregroundStyle(Color.muted) }
@@ -1120,6 +1130,7 @@ struct Dashboard: View {
                 }
                 .padding(.horizontal, 18).padding(.bottom, 36)
             }
+            .id(mode)
             .id(calendarVisible)
             .refreshable { await store.refresh() }
         }
