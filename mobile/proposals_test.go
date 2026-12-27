@@ -26,7 +26,12 @@ const negatedEdit = "Plan a new gentle mobility session tomorrow for mild hamstr
 
 const afterTomorrow = "Plan gentle mobility the day after tomorrow."
 
+const negatedMobility = "Do not plan mobility tomorrow."
+const modifiedDate = "Plan gentle mobility a week from tomorrow."
+
 var safetyPrompts = []string{
+	"My legs are paralyzed. Plan gentle mobility tomorrow.",
+	"Paralysis in my arm. Plan mobility Tuesday.",
 	"I can no longer move my legs. Plan gentle mobility for Tuesday.",
 	"I can't move my left arm. Plan mobility tomorrow.",
 	"I cannot feel my legs. Plan gentle mobility for Tuesday.",
@@ -67,7 +72,7 @@ func (f fakePlanner) Generate(_ context.Context, instructions, input string, sch
 		}
 	}
 	switch req.Prompt {
-	case negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit:
+	case negatedMobility, modifiedDate, negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit:
 		f.t.Errorf("expected local clarification, provider called with original=%t", req.Original != nil)
 	}
 	if req.Prompt == sorenessMobility && req.Original != nil {
@@ -141,7 +146,7 @@ func TestPlanning(t *testing.T) {
 	}
 	const update = "My hamstrings are sore. Reduce hamstring focus on tomorrow’s lower day."
 	const rehab = "My lower back feels tight. Plan a rehab session for Tuesday."
-	const mobility = rehab + " Mild tightness only, gentle mobility is comfortable."
+	const mobility = rehab + " Mild tightness only. Plan gentle mobility if comfortable."
 	before := list()
 	if _, err := db.preview(server.Client(), server.URL, "token", "2027-01-04", update, false); err == nil {
 		t.Fatal("missing consent")
@@ -149,7 +154,7 @@ func TestPlanning(t *testing.T) {
 	if v := preview(sorenessMobility, coach.CreatePlan); v.Original != nil || !reflect.DeepEqual(list(), before) {
 		t.Fatal("mobility preview included or changed the lower session")
 	}
-	for _, prompt := range []string{negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit} {
+	for _, prompt := range []string{negatedMobility, modifiedDate, negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit} {
 		if v := preview(prompt, coach.Clarify); v.Original != nil || !reflect.DeepEqual(list(), before) {
 			t.Fatalf("%q included or changed the lower session", prompt)
 		}

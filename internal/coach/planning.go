@@ -25,11 +25,14 @@ func Notice(action Action, message string) Proposal {
 var quotedTitle = regexp.MustCompile(`"[^"]*"|“[^”]*”`)
 var days = regexp.MustCompile(`(?i)\b(today|day\s+after\s+tomorrow|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d\d-\d\d)\b`)
 
+// A day token embedded in a relative date is not a complete date.
+var relativeDate = regexp.MustCompile(`(?i)\b(weeks?|months?|years?|fortnights?|days|next|last|following|prior|before|later|earlier|yesterday|after|from now)\b`)
+
 func LocalDate(today, prompt string) string {
 	d, err := time.Parse(time.DateOnly, today)
 	prompt = quotedTitle.ReplaceAllString(prompt, " ")
 	matches := days.FindAllString(strings.ToLower(prompt), -1)
-	if err != nil || len(matches) != 1 {
+	if err != nil || len(matches) != 1 || relativeDate.MatchString(days.ReplaceAllString(prompt, " ")) {
 		return ""
 	}
 	switch day := strings.Join(strings.Fields(matches[0]), " "); day {
@@ -98,7 +101,11 @@ const limb = `((my|the|either|both|left|right|upper|lower|of)\s+)*(limbs?|legs?|
 
 var movementLoss = regexp.MustCompile(`(?i)\b` + inability + `move\s+` + limb + `\b`)
 var sensationLoss = regexp.MustCompile(`(?i)\b(` + inability + `feel|(loss\s+of|lost|no)\s+((almost|nearly|all|any|most|some|of|my|the|normal)\s+)*(sensation|feeling))\b`)
-var concern = regexp.MustCompile(`(?i)\b(numb\w*|weak\w*|tingling|bladder|bowel|incontinence|fever|trauma|fall|severe|sharp|radiat\w*|shooting|worsening)\b`)
+var concern = regexp.MustCompile(`(?i)\b(paraly[sz]\w*|numb\w*|weak\w*|tingling|bladder|bowel|incontinence|fever|trauma|fall|severe|sharp|radiat\w*|shooting|worsening)\b`)
+
+// Mere mentions of mobility and withdrawn instructions cannot authorize a plan.
+var mobilityRequest = regexp.MustCompile(`(?i)(^|[.!?;])\s*((today|tomorrow)\s*[,]?\s+)?((can|could|would) you\s+)?(please\s+)?((plan|schedule|create|add|suggest|give me|i want|i need)\s+)?((a|some|new|gentle|light|short)\s+)*mobility\b`)
+var veto = regexp.MustCompile(`(?i)\b(no|not|never|without|avoid|skip|cancel|ignore|scratch|stop|except|instead|cannot|[a-z]+n['’]?t)\b`)
 
 func (r Request) Screen() *Proposal {
 	var p Proposal
@@ -111,7 +118,9 @@ func (r Request) Screen() *Proposal {
 		p = Notice(Clarify, "Please request one action for "+r.Date+", either a new mobility session or a reduction in planned hamstring work.")
 	case r.Reduction() && r.Original == nil:
 		p = Notice(Clarify, "Specify one planned lower session by quoting its exact title on "+r.Date+" with at least two sets of a catalog hamstring exercise.")
-	case !r.Reduction() && (!strings.Contains(strings.ToLower(r.Prompt), "mobility") || discomfort.MatchString(r.Prompt) || symptoms.MatchString(r.Prompt) && !comfortable.MatchString(r.Prompt)):
+	case !r.Reduction() && (veto.MatchString(r.Prompt) || !mobilityRequest.MatchString(quotedTitle.ReplaceAllString(r.Prompt, " "))):
+		p = Notice(Clarify, "Would you like to plan a new mobility session for "+r.Date+"?")
+	case !r.Reduction() && (discomfort.MatchString(r.Prompt) || symptoms.MatchString(r.Prompt) && !comfortable.MatchString(r.Prompt)):
 		p = Notice(Clarify, "For "+r.Date+", is this mild tightness only? If comfortable, request gentle mobility and describe any other symptoms. This planner cannot provide treatment.")
 	default:
 		return nil

@@ -1,0 +1,54 @@
+// swiftc ios/Kinisi/{Models,WeeklyPlan}.swift ios/Tests/WorkoutSessionTests.swift -o /tmp/session-tests && /tmp/session-tests
+import Foundation
+
+@main
+struct WorkoutSessionTests {
+    static func main() throws {
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let done = LiftSet(exercise: "Bench", reps: 8, weight: 100, completed: true)
+        var lift = Workout(id: 1, date: Day.key(), title: "Upper",
+                           sets: [done, done, LiftSet(exercise: "Bench")])
+        var stops = 0
+        var sessions = WorkoutSessions(defaults: defaults) { stops += 1 }
+        let plan = Plan(id: 3, date: lift.date, title: "Lower")
+        precondition(sessions.track(lift))
+        precondition(sessions.pendingPlan([plan], workouts: [lift], activities: []) == nil)
+        sessions.finish(lift)
+        precondition(sessions.spotlight(today: [lift]) == nil, "Finish restored Resume")
+        precondition(stops == 1 && !defaults.bool(forKey: "editorOpen"))
+        precondition(defaults.object(forKey: "activeWorkoutID") == nil)
+
+        lift = try JSONDecoder().decode(Workout.self, from: JSONEncoder().encode(lift))
+        sessions = WorkoutSessions(defaults: UserDefaults(suiteName: suite)!) { stops += 1 }
+        precondition(sessions.spotlight(today: [lift]) == nil)
+        precondition(sessions.pendingPlan([plan], workouts: [lift], activities: []) == plan)
+        precondition(!sessions.track(lift))
+        lift.sets[2].reps = 6
+        precondition(!sessions.track(lift))
+        precondition(lift.sets.count == 3 && lift.sets.filter(\.completed) == [done, done])
+
+        var other = Workout(id: 2, date: lift.date, title: plan.title, sets: [LiftSet(exercise: "Squat")])
+        precondition(sessions.spotlight(today: [lift, other]) == other)
+        precondition(sessions.track(other))
+        sessions.closeEditor(lift.id)
+        precondition(stops == 1 && defaults.bool(forKey: "editorOpen"))
+        sessions.closeEditor(other.id)
+        precondition(stops == 2 && !defaults.bool(forKey: "editorOpen"))
+        sessions = WorkoutSessions(defaults: defaults) { stops += 1 }
+        precondition(!sessions.track(lift))
+        sessions.closeEditor(lift.id)
+        precondition(sessions.active(in: [lift, other]) == other && stops == 3)
+        sessions.delete(lift.id)
+        precondition(sessions.canResume(lift))
+        precondition(sessions.spotlight(today: [lift, other]) == other)
+
+        precondition(sessions.track(other))
+        other.sets[0] = LiftSet(exercise: "Squat", reps: 5, weight: 120, completed: true)
+        precondition(!sessions.track(other))
+        precondition(stops == 4 && sessions.activeID == 0)
+        precondition(sessions.spotlight(today: [other]) == nil)
+        print("Workout session checks passed")
+    }
+}

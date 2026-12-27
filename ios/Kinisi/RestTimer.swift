@@ -1,13 +1,75 @@
+#if os(iOS)
 import ActivityKit
+import UserNotifications
+#endif
 import SwiftUI
 
 @MainActor
+protocol RestAlerts {
+    func requestPermission() async -> Bool
+    func replace(with end: Date?)
+}
+
+#if os(iOS)
+@MainActor
+private struct LocalRestAlerts: RestAlerts {
+    private let center = UNUserNotificationCenter.current()
+    private let identifier = "kinisi.rest.end"
+
+    func requestPermission() async -> Bool {
+        (try? await center.requestAuthorization(options: [.alert, .sound])) == true
+    }
+
+    func replace(with end: Date?) {
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        guard let end, end.timeIntervalSinceNow > 0 else {
+            center.removePendingNotificationRequests(withIdentifiers: [identifier])
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = "Rest complete"
+        content.body = "Time for your next set."
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(0.1, end.timeIntervalSinceNow), repeats: false)
+        // Adding the same identifier replaces the previous request.
+        center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)) { error in
+            if let error { print("Rest alert unavailable: \(error.localizedDescription)") }
+        }
+    }
+}
+#endif
+
+@MainActor
 final class RestTimer: ObservableObject {
-    static let shared = RestTimer()
+    #if os(iOS)
+    static let shared = RestTimer(defaults: .standard, alerts: LocalRestAlerts(), now: Date.init)
+    #endif
+    @Published private(set) var requesting = false
+    @Published private(set) var permissionDenied = false
+    @Published private(set) var alertsEnabled = false
+    private let defaults: UserDefaults
+    private let alerts: RestAlerts
+    private let now: () -> Date
+    private var activeSince: Date?
+
+    func setActive(_ active: Bool) {
+        activeSince = active ? now() : nil
+    }
+
+    func setAlerts(_ enabled: Bool) async {
+        guard !requesting else { return }
+        requesting = true
+        defer { requesting = false }
+        alertsEnabled = enabled ? await alerts.requestPermission() : false
+        permissionDenied = enabled && !alertsEnabled
+        defaults.set(alertsEnabled, forKey: "restAlerts")
+        alerts.replace(with: alertsEnabled ? deadline : nil)
+    }
+
     @Published private(set) var deadline: Date?
     private var expiry: Task<Void, Never>?
-    private let defaults = UserDefaults.standard
 
+    #if os(iOS)
     private var upcoming: UpcomingSet?
     private var rest: ClosedRange<Date>?
     private var update: Task<Void, Never>?
@@ -35,18 +97,28 @@ final class RestTimer: ObservableObject {
         }
     }
 
-    private init() {
-        if let end = defaults.object(forKey: "restEnd") as? Date, end > Date() {
+    #else
+    private func publish() {}
+    #endif
+
+    init(defaults: UserDefaults, alerts: RestAlerts, now: @escaping () -> Date) {
+        self.defaults = defaults
+        self.alerts = alerts
+        self.now = now
+        alertsEnabled = defaults.bool(forKey: "restAlerts")
+        if defaults.bool(forKey: "editorOpen"), seconds > 0,
+           let end = defaults.object(forKey: "restEnd") as? Date, end > now() {
             schedule(end)
         } else {
             stop()
         }
     }
 
+    private var seconds: Int { defaults.object(forKey: "restSeconds") as? Int ?? 90 }
+
     func start() {
-        let seconds = defaults.object(forKey: "restSeconds") as? Int ?? 90
         guard seconds > 0 else { stop(); return }
-        schedule(Date().addingTimeInterval(Double(seconds)))
+        schedule(now().addingTimeInterval(Double(seconds)))
     }
 
     func extend() {
@@ -55,42 +127,68 @@ final class RestTimer: ObservableObject {
     }
 
     private func schedule(_ end: Date) {
-        let now = Date()
-        guard end > now else { stop(); return }
+        let started = now()
+        guard end > started else { stop(); return }
         expiry?.cancel()
         defaults.set(end, forKey: "restEnd")
         deadline = end
-        rest = now...end
+        alerts.replace(with: alertsEnabled ? end : nil)
+        #if os(iOS)
+        rest = started...end
+        #endif
         publish()
-        expiry = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(end.timeIntervalSinceNow)) }
+        expiry = Task { [weak self, now] in
+            do { try await Task.sleep(for: .seconds(max(0, end.timeIntervalSince(now())))) }
             catch { return }
-            guard self?.deadline == end else { return }
-            if UIApplication.shared.applicationState == .active {
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            guard !Task.isCancelled else { return }
+            self?.expire(end) {
+                #if os(iOS)
+                if UIApplication.shared.applicationState == .active {
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
+                #endif
             }
-            self?.stop()
         }
     }
 
+    func expire(_ end: Date, feedback: () -> Void) {
+        guard deadline == end else { return }
+        // A background wake can precede system delivery. Leave that request alone.
+        clearCountdown()
+        // iOS suppresses foreground presentation. Never replay a haptic on resume.
+        if let activeSince, activeSince < end { feedback() }
+    }
+
     func stop() {
+        alerts.replace(with: nil)
+        clearCountdown()
+    }
+
+    private func clearCountdown() {
         expiry?.cancel()
         defaults.removeObject(forKey: "restEnd")
         deadline = nil
+        #if os(iOS)
         rest = nil
+        #endif
         publish()
     }
 
     func finish() {
+        #if os(iOS)
         logRequest = nil
         upcoming = nil
+        #endif
         stop()
+        #if os(iOS)
         for activity in ActivityKit.Activity<RestAttributes>.activities {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
         }
+        #endif
     }
 }
 
+#if os(iOS)
 struct RestBanner: View {
     @ObservedObject private var timer = RestTimer.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -116,3 +214,4 @@ struct RestBanner: View {
         .animation(reduceMotion ? nil : .snappy, value: timer.deadline != nil)
     }
 }
+#endif

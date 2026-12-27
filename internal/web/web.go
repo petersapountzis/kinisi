@@ -29,6 +29,9 @@ type Storage interface {
 	Delete(context.Context, int64) error
 	Activities(context.Context, string, string) ([]store.ImportedActivity, error)
 	SetActivityNotes(context.Context, int64, string) error
+	Routines(context.Context) ([]training.Routine, error)
+	SaveRoutine(context.Context, *training.Routine) error
+	DeleteRoutine(context.Context, int64) error
 	Plans(context.Context, string, string) ([]training.Plan, error)
 	SavePlan(context.Context, *training.Plan) error
 	DeletePlan(context.Context, int64) error

@@ -1,5 +1,78 @@
 import SwiftUI
 
+// ContinuousClock advances during device sleep. UI ticks only redraw the countdown.
+struct SetCountdown: Identifiable {
+    typealias Instant = ContinuousClock.Instant
+    enum Phase {
+        case running(Instant)
+        case paused(Duration)
+        case review
+        case ended
+    }
+
+    let id: UUID
+    let target: Int
+    private(set) var phase: Phase
+    var seconds = ""
+
+    init?(_ row: DraftSet, at now: Instant) {
+        guard row.timed, !row.completed, row.validCount, let count = row.count else { return nil }
+        id = row.id
+        target = count
+        phase = .running(now + .seconds(count))
+    }
+
+    func remaining(at now: Instant) -> Int {
+        let duration: Duration
+        switch phase {
+        case .running(let deadline): duration = max(.zero, now.duration(to: deadline))
+        case .paused(let left): duration = left
+        default: return 0
+        }
+        let parts = duration.components
+        return Int(parts.seconds) + (parts.attoseconds > 0 ? 1 : 0)
+    }
+
+    mutating func refresh(at now: Instant) {
+        if case .running(let deadline) = phase, now >= deadline { stop(at: now) }
+    }
+
+    mutating func pause(at now: Instant) {
+        refresh(at: now)
+        guard case .running(let deadline) = phase else { return }
+        phase = .paused(now.duration(to: deadline))
+    }
+
+    mutating func resume(at now: Instant) {
+        guard case .paused(let left) = phase else { return }
+        phase = .running(now + left)
+    }
+
+    mutating func stop(at now: Instant) {
+        switch phase {
+        case .running, .paused:
+            seconds = String(target - remaining(at: now))
+            phase = .review
+        default: break
+        }
+    }
+
+    mutating func cancel() { phase = .ended }
+
+    mutating func complete(_ rows: inout [DraftSet]) -> Bool {
+        guard case .review = phase, let index = rows.firstIndex(where: { $0.id == id }),
+              rows[index].timed, !rows[index].completed else { return false }
+        var result = rows[index]
+        result.reps = seconds
+        guard result.canFinish else { return false }
+        result.rir = nil
+        result.completed = true
+        rows[index] = result
+        phase = .ended
+        return true
+    }
+}
+
 // Keep partial keyboard input intact until the user saves (including a trailing decimal).
 struct DraftSet: Identifiable, Equatable {
     let id = UUID()
@@ -206,6 +279,7 @@ struct WorkoutEditor: View {
     @State private var barbells: Set<String> = []
     @State private var initialScroll: UUID?
     @State private var appeared = false
+    @State private var countdown: SetCountdown?
     @State private var logging: DraftSet?
 
     init(workout: Workout, suggestion: Suggestion? = nil) {
@@ -234,7 +308,7 @@ struct WorkoutEditor: View {
     }
 
     private var matches: [Activity] {
-        store.activities.filter {
+        store.imports.all.filter {
             $0.activityId == draft.workout.garminActivityId ||
             ($0.startTimeLocal.hasPrefix(draft.workout.date) &&
              ["strength_training", "fitness_equipment"].contains($0.activityType.typeKey.lowercased()))
@@ -253,6 +327,10 @@ struct WorkoutEditor: View {
             }
         }
         history = latest
+    }
+
+    private var live: Bool {
+        draft.workout.date == Day.key() && !store.sessions.isFinished(draft.workout)
     }
 
     private func startEditor() {
@@ -287,7 +365,7 @@ struct WorkoutEditor: View {
                                       canAdd: draft.total < 100,
                                       previous: history[move.name.lowercased()] ?? [],
                                       barbell: barbells.contains(move.catalogID ?? ""),
-                                      live: draft.workout.date == Day.key(),
+                                      live: live, startTimer: { countdown = $0 },
                                       canComplete: {
                                           if let issue = draft.issue { prompt = .problem(issue); return false }
                                           return true
@@ -323,7 +401,7 @@ struct WorkoutEditor: View {
                         close()
                     }.disabled(saving)
                 }
-                if saved && draft.done > 0 && draft.done < draft.total && draft.workout.date == Day.key() {
+                if saved && draft.done > 0 && draft.done < draft.total && live {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Finish") { prompt = .finish }.disabled(changed || saving)
                     }
@@ -353,11 +431,22 @@ struct WorkoutEditor: View {
             if saved { Task { await store.reload() } }
         }
         .onReceive(RestTimer.shared.$logRequest.compactMap { $0 }.receive(on: RunLoop.main)) { key in
-            guard RestTimer.shared.logRequest == key, !reviewing, draft.workout.date == Day.key(),
+            guard countdown == nil, RestTimer.shared.logRequest == key, !reviewing, live,
                   let next = draft.payload.upcomingSet, next.key == key, next.seconds == nil,
                   let row = draft.moves.lazy.flatMap({ $0.rows }).first(where: { !$0.completed }) else { return }
             RestTimer.shared.logRequest = nil
             logging = row
+        }
+        .sheet(item: $countdown) { timer in
+            if let move = draft.moves.first(where: { $0.rows.contains { $0.id == timer.id } }),
+               let index = move.rows.firstIndex(where: { $0.id == timer.id }) {
+                CountdownSheet(timer: timer, title: "\(move.name) · Set \(index + 1)") { clock in
+                    guard let i = draft.moves.firstIndex(where: { $0.id == move.id }),
+                          clock.complete(&draft.moves[i].rows) else { return "Check seconds and weight." }
+                    if live { RestTimer.shared.start() }
+                    return nil
+                }
+            }
         }
         .sheet(item: $logging) { row in
             if let next = draft.payload.upcomingSet {
@@ -387,8 +476,7 @@ struct WorkoutEditor: View {
                 return Alert(title: Text("Finish this workout?"),
                              message: Text("Only the \(draft.done) completed sets will count. You can edit the remaining sets later."),
                              primaryButton: .default(Text("Finish")) {
-                                 store.endSession(draft.workout.id)
-                                 RestTimer.shared.stop()
+                                 store.finish(draft.workout)
                                  dismiss()
                              }, secondaryButton: .cancel())
             case .delete:
@@ -410,6 +498,9 @@ struct WorkoutEditor: View {
             TextField("Workout name", text: $draft.workout.title)
                 .font(.title2.bold()).textInputAutocapitalization(.words).frame(minHeight: 44)
             DatePicker("Date", selection: dateBinding, displayedComponents: .date)
+            if draft.total > 0 {
+                SaveRoutineButton(workout: draft.payload).disabled(draft.issue != nil)
+            }
             if let notes = draft.workout.notes, !notes.isEmpty {
                 Text(notes).frame(maxWidth: .infinity, alignment: .leading)
                     .font(.subheadline).foregroundStyle(Color.muted)
@@ -477,7 +568,7 @@ struct WorkoutEditor: View {
             Button {
                 if reviewing || saveError != nil || draft.issue != nil { persist() }
                 else {
-                    if draft.done == draft.total && draft.workout.date == Day.key() { RestTimer.shared.stop() }
+                    if draft.done == draft.total && live { RestTimer.shared.stop() }
                     close()
                 }
             } label: {
@@ -617,6 +708,89 @@ private struct LogSetForm: View {
     }
 }
 
+private struct CountdownSheet: View {
+    @State var timer: SetCountdown
+    let title: String
+    let confirm: (inout SetCountdown) -> String?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scene
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                Text(title).font(.headline)
+                switch timer.phase {
+                case .running(let deadline):
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        display("Remaining")
+                    }
+                    .task(id: deadline) {
+                        do { try await ContinuousClock().sleep(until: deadline) }
+                        catch { return }
+                        timer.refresh(at: .now)
+                    }
+                    controls("Pause") { timer.pause(at: .now) }
+                case .paused:
+                    display("Paused")
+                    controls("Resume") { timer.resume(at: .now) }
+                case .review:
+                    Text("Target \(timer.target) sec")
+                    HStack {
+                        Text("Actual seconds")
+                        TextField("Seconds", text: $timer.seconds)
+                            .keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                            .monospacedDigit().frame(width: 100)
+                            .accessibilityLabel("Actual seconds")
+                    }
+                    if let error { Text(error).foregroundStyle(.red) }
+                    Button {
+                        error = confirm(&timer)
+                        if error == nil { dismiss() }
+                    } label: {
+                        Label("Complete set", systemImage: "checkmark").frame(minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!(1...86_400).contains(Int(timer.seconds) ?? 0))
+                case .ended:
+                    EmptyView()
+                }
+            }
+            .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.paper)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        timer.cancel()
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .tint(Color.iris)
+        .interactiveDismissDisabled()
+        .onChange(of: scene) { _, phase in
+            if phase == .active { timer.refresh(at: .now) }
+        }
+    }
+
+    private func display(_ status: String) -> some View {
+        VStack {
+            Text(status)
+            Text("\(timer.remaining(at: .now)) sec").font(.largeTitle.bold()).monospacedDigit()
+        }
+    }
+
+    private func controls(_ label: String, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 20) {
+            Button(action: action) { Text(label).frame(minWidth: 80, minHeight: 44) }
+            Button { timer.stop(at: .now) } label: { Text("Stop").frame(minWidth: 80, minHeight: 44) }
+        }
+        .buttonStyle(.bordered)
+    }
+}
+
 private struct ExerciseBlock: View {
     @Binding var move: DraftMove
     let reviewing: Bool
@@ -624,6 +798,7 @@ private struct ExerciseBlock: View {
     let previous: [LiftSet]
     let barbell: Bool
     let live: Bool
+    let startTimer: (SetCountdown) -> Void
     let canComplete: () -> Bool
     let swap: () -> Void
     let remove: () -> Void
@@ -735,6 +910,15 @@ private struct ExerciseBlock: View {
             ForEach($move.rows) { $row in
                 let index = (move.rows.firstIndex(where: { $0.id == row.id }) ?? 0) + 1
                 rowFields($row, index: index)
+                if live && !reviewing && row.timed && !row.completed {
+                    Button {
+                        if let timer = SetCountdown(row, at: .now), canComplete() { startTimer(timer) }
+                    } label: {
+                        Label("Start timer", systemImage: "timer").frame(minHeight: 44)
+                    }
+                    .disabled(!row.validCount)
+                    .accessibilityLabel("Start timer for set \(index), \(row.reps) seconds")
+                }
                 if !reviewing && row.completed && !row.timed {
                     Menu {
                         effortChoices($row)
@@ -962,6 +1146,7 @@ private struct StartPlanButton: View {
     @EnvironmentObject private var store: KinisiStore
     @State private var confirmSwitch = false
     let date: String
+    var useSelectedDate = false
     let start: () -> Void
 
     var body: some View {
@@ -969,7 +1154,7 @@ private struct StartPlanButton: View {
             if store.activeWorkout != nil { confirmSwitch = true }
             else { start() }
         } label: {
-            Label(date == Day.key() ? "Start workout" : "Start today", systemImage: "play.fill")
+            Label(useSelectedDate || date == Day.key() ? "Start workout" : "Start today", systemImage: "play.fill")
                 .frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.borderedProminent)
@@ -983,6 +1168,78 @@ private struct StartPlanButton: View {
 
 // Reuse the logger's draft and set controls without autosaving a workout or
 // exposing completion controls before the athlete starts.
+private struct SaveRoutineButton: View {
+    let workout: Workout
+    @State private var copy: Routine?
+
+    var body: some View {
+        Button("Save as routine", systemImage: "bookmark") { copy = Routine(workout) }
+            .sheet(item: $copy) { PlanEditor(routine: $0) }
+    }
+}
+
+struct RoutineLibrary: View {
+    @EnvironmentObject private var store: KinisiStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing: Routine?
+    @State private var starting = false
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Button("New routine", systemImage: "plus.circle.fill") {
+                    editing = Routine(Workout(date: Day.key(), title: ""))
+                }
+                if store.routines.isEmpty {
+                    ContentUnavailableView("No saved routines", systemImage: "dumbbell")
+                }
+                ForEach(store.routines) { routine in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(routine.title).font(.headline)
+                        Text(routine.sets.map(\.exercise).reduce(into: [String]()) {
+                            if $0.last != $1 { $0.append($1) }
+                        }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Color.muted)
+                        HStack {
+                            Button("Start today") { start(routine) }
+                            Spacer()
+                            Button("Schedule") { store.present(.plan(routine.plan(on: Day.key()))) }
+                            Spacer()
+                            Menu {
+                                Button("Edit", systemImage: "pencil") { editing = routine }
+                                Button("Duplicate", systemImage: "plus.square.on.square") { editing = routine.duplicate() }
+                            } label: {
+                                Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                            }.accessibilityLabel("Manage " + routine.title)
+                        }.buttonStyle(.borderless)
+                    }
+                }
+            }
+            .navigationTitle("Strength routines")
+            .toolbar { Button("Done") { dismiss() } }
+            .disabled(starting)
+        }
+        .tint(Color.iris)
+        .interactiveDismissDisabled(starting)
+        .sheet(item: $editing) { PlanEditor(routine: $0) }
+        .alert("Could not start workout", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK") { problem = nil }
+        } message: { Text(problem ?? "") }
+    }
+
+    private func start(_ routine: Routine) {
+        guard !starting else { return }
+        starting = true
+        Task {
+            defer { starting = false }
+            do {
+                let workout = try await store.save(routine.workoutToday())
+                store.present(.workout(workout))
+            } catch { problem = error.localizedDescription }
+        }
+    }
+}
+
 struct PlanEditor: View {
     @EnvironmentObject private var store: KinisiStore
     @Environment(\.dismiss) private var dismiss
@@ -992,7 +1249,18 @@ struct PlanEditor: View {
     @State private var saving = false
     @State private var prompt: EditorPrompt?
 
-    init(plan: Plan) {
+    private let copying: Bool
+
+    private let routineID: Int64?
+    private var isRoutine: Bool { routineID != nil }
+
+    init(routine: Routine) {
+        self.init(plan: routine.plan(on: Day.key()), routineID: routine.id)
+    }
+
+    init(plan: Plan, copying: Bool = false, routineID: Int64? = nil) {
+        self.copying = copying
+        self.routineID = routineID
         _plan = State(initialValue: plan)
         let workout = Workout(date: plan.date, title: plan.title)
         _draft = State(initialValue: SessionDraft(workout: workout, moves: DraftMove.make(plan.sets, suggestion: nil)))
@@ -1000,7 +1268,7 @@ struct PlanEditor: View {
 
     private var strength: Bool { plan.kind == "strength" }
     private var canStart: Bool {
-        guard strength && plan.status == "planned" else { return false }
+        guard !isRoutine && strength && plan.status == "planned" else { return false }
         // Save changes to an existing run, skipped or completed session before starting it.
         return plan.id == 0 || store.plans.contains { $0.id == plan.id && $0.kind == "strength" && $0.status == "planned" }
     }
@@ -1012,14 +1280,16 @@ struct PlanEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Session title", text: $draft.workout.title)
-                    DatePicker("Date", selection: day, displayedComponents: .date)
-                    Picker("Type", selection: $plan.kind) {
-                        Text("Run").tag("run")
-                        Text("Strength").tag("strength")
-                    }.disabled(draft.total > 0)
-                    Picker("Status", selection: $plan.status) {
-                        ForEach(["planned", "completed", "skipped"], id: \.self) { Text($0.capitalized).tag($0) }
+                    TextField(isRoutine ? "Routine name" : "Session title", text: $draft.workout.title)
+                    if !isRoutine {
+                        DatePicker("Date", selection: day, displayedComponents: .date)
+                        Picker("Type", selection: $plan.kind) {
+                            Text("Run").tag("run")
+                            Text("Strength").tag("strength")
+                        }.disabled(draft.total > 0)
+                        Picker("Status", selection: $plan.status) {
+                            ForEach(["planned", "completed", "skipped"], id: \.self) { Text($0.capitalized).tag($0) }
+                        }
                     }
                     if !strength {
                         Text("Include distance in the title, e.g. 5 mi run. Planned miles reserve part of your goal until activities sync.")
@@ -1029,11 +1299,22 @@ struct PlanEditor: View {
                 if strength { exercises }
                 Section("Notes") { TextField("Optional", text: $plan.notes, axis: .vertical) }
                 if plan.id != 0 {
-                    Button("Delete plan", role: .destructive) { prompt = .delete }
+                    if let saved = store.plans.first(where: { $0.id == plan.id && $0.kind == "strength" }) {
+                        Button("Copy", systemImage: "doc.on.doc") {
+                            store.present(.copy(saved.strengthCopy()))
+                        }.tint(Color.iris)
+                        .disabled(plan != saved || draft.workout.title != saved.title || draft.payload.sets != saved.sets)
+                    }
+                }
+                if !isRoutine && strength && draft.total > 0 {
+                    SaveRoutineButton(workout: payload).disabled(draft.issue != nil)
+                }
+                if (routineID ?? plan.id) != 0 {
+                    Button(isRoutine ? "Delete routine" : "Delete plan", role: .destructive) { prompt = .delete }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Session plan")
+            .navigationTitle(isRoutine ? "Strength routine" : copying ? "Review copy" : "Session plan")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -1041,7 +1322,7 @@ struct PlanEditor: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if canStart {
-                    StartPlanButton(date: plan.date) { write(start: true) }
+                    StartPlanButton(date: plan.date, useSelectedDate: copying) { write(start: true) }
                         .padding(.horizontal).padding(.vertical, 8).background(.bar)
                 }
             }
@@ -1059,7 +1340,7 @@ struct PlanEditor: View {
         .alert(item: $prompt) { issue in
             switch issue {
             case .delete:
-                return Alert(title: Text("Delete this plan?"), primaryButton: .destructive(Text("Delete")) {
+                return Alert(title: Text(isRoutine ? "Delete this routine?" : "Delete this plan?"), primaryButton: .destructive(Text("Delete")) {
                     write(delete: true)
                 }, secondaryButton: .cancel())
             case .remove(let id):
@@ -1078,7 +1359,7 @@ struct PlanEditor: View {
                 let id = move.id
                 ExerciseBlock(move: $move, reviewing: true, canAdd: draft.total < 100, previous: [],
                               barbell: store.exercises.first { $0.id == move.catalogID }?.equipment.contains("barbell") == true,
-                              live: false, canComplete: { false },
+                              live: false, startTimer: { _ in }, canComplete: { false },
                               swap: { picker = ExerciseSelection(replacing: id) },
                               remove: { prompt = .remove(id) })
                     .buttonStyle(.borderless)
@@ -1093,9 +1374,15 @@ struct PlanEditor: View {
         }
     }
 
+    private var payload: Workout {
+        var workout = draft.payload
+        workout.notes = plan.notes
+        return workout
+    }
+
     private func write(start: Bool = false, delete: Bool = false) {
         guard !saving else { return }
-        if !delete, draft.total > 0, let issue = draft.issue {
+        if !delete, isRoutine || draft.total > 0, let issue = draft.issue {
             prompt = .problem(issue)
             return
         }
@@ -1106,12 +1393,20 @@ struct PlanEditor: View {
         Task {
             defer { saving = false }
             do {
+                if let id = routineID {
+                    var routine = Routine(payload)
+                    routine.id = id
+                    let route = id == 0 ? "routines" : "routines/\(id)"
+                    if delete { try await store.write("DELETE", route) }
+                    else { try await store.write(id == 0 ? "POST" : "PUT", route, routine) }
+                    dismiss()
+                    return
+                }
                 if start {
-                    var workout = Workout(date: Day.key(), title: session.title, sets: session.sets, notes: session.notes)
-                    if session.id != 0 { workout.sourcePlanId = session.id }
+                    var workout = session.workoutToStart(on: copying ? session.date : Day.key())
                     // For a title-only plan, keep the plan intact until the first exercise saves.
                     if !workout.sets.isEmpty { workout = try await store.save(workout) }
-                    store.present(.workout(workout))
+                    store.present(.log(workout))
                     return
                 }
                 let route = session.id == 0 ? "plans" : "plans/\(session.id)"

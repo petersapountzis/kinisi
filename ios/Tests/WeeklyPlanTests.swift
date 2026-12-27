@@ -103,6 +103,27 @@ struct WeeklyPlanTests {
         let route = long.routes.values.first!
         precondition(route.date >= thursday && route.plannedMiles == 8)
         precondition(route.notes.contains("lower-body"))
+        let bench = LiftSet(exercise: "Bench press", reps: 8)
+        let session = Plan(id: 42, date: tuesday, title: "Session A",
+                           sets: [bench, LiftSet(exercise: "Back squat", reps: 5)])
+        precondition(hybrid(distances, plans: [session]).routes == long.routes)
+        var upperOnly = session
+        upperOnly.sets = [bench]
+        precondition(hybrid(distances, plans: [upperOnly]).routes[monday]?.plannedMiles == 8)
+        var skippedSession = session
+        skippedSession.status = "skipped"
+        precondition(hybrid(distances, plans: [skippedSession]).routes[monday]?.plannedMiles == 8)
+
+        let move = ScheduledSession(session)!.moved(to: fridayKey, plans: [session], workouts: [])!
+        let rescheduled = move.body as! Plan
+        var expected = session
+        expected.date = fridayKey
+        precondition(hybrid(distances, plans: [rescheduled]).routes[monday]?.plannedMiles == 8)
+        precondition(rescheduled == expected && session.date == tuesday)
+        precondition(hybrid(distances, on: "2026-12-27", plans: [
+            Plan(date: "2026-12-28", title: "Session A", sets: session.sets)
+        ]).routes["2026-12-27"]?.plannedMiles == 4)
+
         let bookedLong = Plan(date: tuesday, title: "8 mi run", kind: "run")
         let lower = Suggestion(date: monday, title: "Lower body", reason: "", exercises: [])
         let moved = hybrid(distances, plans: [bookedLong], forecast: [lower])

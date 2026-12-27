@@ -94,3 +94,17 @@ func TestDiscomfortOverridesReassurance(t *testing.T) {
 		}
 	}
 }
+
+func TestAmbiguousMobility(t *testing.T) {
+	for _, prompt := range []string{
+		"Do not plan mobility tomorrow.", "Don't schedule mobility tomorrow.",
+		"Plan gentle mobility tomorrow. Actually, cancel that.",
+		"My lower back feels tight. Plan a rehab session for Tuesday. Mild tightness only, gentle mobility is comfortable.",
+		"Plan gentle mobility a week from tomorrow.", "Plan mobility two days before Friday.",
+	} {
+		r := Request{Prompt: prompt, Date: LocalDate("2027-01-04", prompt)}
+		if p := r.Screen(); p == nil || p.Action != Clarify {
+			t.Errorf("expected clarification for %q", prompt)
+		}
+	}
+}

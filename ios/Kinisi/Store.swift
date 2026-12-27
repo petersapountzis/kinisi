@@ -1,4 +1,5 @@
 import Foundation
+import BackgroundTasks
 import Mobile
 import Security
 import SwiftUI
@@ -41,10 +42,13 @@ private actor Database {
         catch { throw NSError(domain: "Kinisi", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not read \(route.split(separator: "?").first ?? "data"). \(error)"]) }
     }
 
-    func sync(provider: String, key: String) async throws {
-        let db = try open()
-        // Engine.Sync is independently synchronized. Reads and edits stay available during downloads.
-        try await Task.detached(priority: .utility) { try db.syncProvider(provider, key: key) }.value
+    func sync(provider: String, key: String) async -> String {
+        guard let request = try? open().newRefresh() else { return "failed" }
+        return await withTaskCancellationHandler {
+            await Task.detached(priority: .utility) { request.run(provider, key: key) }.value
+        } onCancel: {
+            request.cancel()
+        }
     }
 
     func preview(origin: String, token: String, today: String, prompt: String) throws -> Data {
@@ -68,34 +72,46 @@ private actor Database {
 }
 
 enum Credentials {
-    static let providers = ["Garmin", "Fitbit", "WHOOP"]
+    @MainActor static let session = TokenSession()
     // Reuse the original Keychain slot so each profile can hold only one connection.
     static var query: [String:Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Bundle.main.bundleIdentifier ?? "Kinisi", kSecAttrAccount as String:"Garmin"]
     }
-    static func load() -> (provider: String, key: String)? {
+    static func load() -> Connection? { try? read() }
+
+    static func read() throws -> Connection? {
         var q = query
         q[kSecReturnData as String] = true
         var value: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess, let data = value as? Data else { return nil }
-        guard let raw = String(data:data,encoding:.utf8), !raw.isEmpty else { return nil }
-        // Legacy Garmin keys were stored without a provider.
-        let parts = raw.components(separatedBy: "\n")
-        if parts.count == 1 { return ("Garmin", raw) }
-        guard parts.count == 2, providers.contains(parts[0]), !parts[1].isEmpty else { return nil }
-        return (parts[0], parts[1])
+        let result = SecItemCopyMatching(q as CFDictionary, &value)
+        if result == errSecItemNotFound { return nil }
+        guard result == errSecSuccess, let data = value as? Data else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(result))
+        }
+        return Connection.decode(data)
     }
+    @MainActor static func replace(_ connection: Connection) throws {
+        var next = connection
+        next.identifier = UUID().uuidString
+        try write(next.encoded())
+        session.invalidate()
+    }
+    @MainActor
     static func save(_ key: String, provider: String) throws {
-        guard providers.contains(provider), key.rangeOfCharacter(from: .newlines) == nil else {
+        guard Connection.providers.contains(provider), key.rangeOfCharacter(from: .newlines) == nil else {
             throw NSError(domain:NSOSStatusErrorDomain, code:Int(errSecParam))
         }
+        try write(key.isEmpty ? nil : Connection(provider: provider, key: key, identifier: UUID().uuidString).encoded())
+        session.invalidate()
+    }
+    static func write(_ data: Data?) throws {
         let q = query as CFDictionary
         var status: OSStatus
-        if key.isEmpty {
+        if data == nil {
             status = SecItemDelete(q)
             if status == errSecItemNotFound { return }
         } else {
-            let attrs = [kSecValueData as String: Data((provider + "\n" + key).utf8), kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly] as [String:Any]
+            let attrs = [kSecValueData as String: data!, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly] as [String:Any]
             status = SecItemUpdate(q, attrs as CFDictionary)
             if status == errSecItemNotFound {
                 status = SecItemAdd(query.merging(attrs) { _,v in v } as CFDictionary, nil)
@@ -120,27 +136,26 @@ enum Credentials {
 
     @Published var sheet: Sheet?
     @Published private(set) var workouts: [Workout] = []
-    @Published private(set) var activities: [Activity] = []
+    @Published var imports = ImportReview([])
+    var activities: [Activity] { imports.counted }
     @Published private(set) var exercises: [Exercise] = []
     @Published private(set) var suggestions: [Suggestion] = []
+    @Published private(set) var routines: [Routine] = []
     @Published private(set) var plans: [Plan] = []
     @Published var error: String?
-    @Published var syncMessage = ""
-    @Published var syncing = false
+    let activitySync = ActivitySync()
+    var syncing: Bool { activitySync.running }
     @Published var ready = false
     @Published private(set) var startingWorkout = false
-    @Published private var activeID = UserDefaults.standard.integer(forKey: "activeWorkoutID")
+    @Published private(set) var sessions = WorkoutSessions(defaults: .standard) { RestTimer.shared.finish() }
     private var accepted: [Int64: Suggestion] = [:]
     private var checkedForResume = false
     private var generation = 0
-    private var lastAttempt = Date.distantPast
+    private let refreshID = Bundle.main.bundleIdentifier! + ".activities"
     func present(_ item: Sheet) { sheet = item }
 
     var activeWorkout: Workout? {
-        guard activeID > 0 else { return nil }
-        return workouts.first {
-            $0.id == Int64(activeID) && $0.date == Day.key() && $0.sets.contains { !$0.completed }
-        }
+        sessions.active(in: workouts)
     }
 
     func acceptedSuggestion(for id: Int64) -> Suggestion? { accepted[id] }
@@ -148,45 +163,41 @@ enum Credentials {
     // Keep the original guidance separate from edited set values.
     private let guidanceURL = URL.applicationSupportDirectory.appendingPathComponent("active-guidance.json")
     init() {
-        if activeID > 0, let data = try? Data(contentsOf: guidanceURL),
+        if sessions.activeID > 0, let data = try? Data(contentsOf: guidanceURL),
            let cached = try? JSONDecoder().decode([Int64: Suggestion].self, from: data),
-           let source = cached[Int64(activeID)] {
-            accepted[Int64(activeID)] = source
+           let source = cached[sessions.activeID] {
+            accepted[sessions.activeID] = source
         }
     }
 
     // A deliberate close leaves the Resume action
     // available but a relaunch after an interruption reopens the editor itself.
     func track(_ workout: Workout) {
-        guard workout.id > 0 else { return }
-        guard workout.date == Day.key(), workout.sets.contains(where: { !$0.completed }) else {
-            endSession(workout.id)
+        let previous = sessions.activeID
+        guard sessions.track(workout) else {
+            if previous == workout.id { clearGuidance() }
             return
         }
-        if activeID != Int(workout.id) {
+        if previous != workout.id {
             if let source = accepted[workout.id], let data = try? JSONEncoder().encode([workout.id: source]) {
                 try? data.write(to: guidanceURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             } else {
                 try? FileManager.default.removeItem(at: guidanceURL)
             }
         }
-        activeID = Int(workout.id)
-        UserDefaults.standard.set(activeID, forKey: "activeWorkoutID")
-        UserDefaults.standard.set(true, forKey: "editorOpen")
         RestTimer.shared.show(workout)
     }
-    func closeEditor(_ id: Int64) {
-        if Int64(activeID) == id {
-            UserDefaults.standard.set(false, forKey: "editorOpen")
-            RestTimer.shared.finish()
-        }
+
+    func closeEditor(_ id: Int64) { sessions.closeEditor(id) }
+
+    func finish(_ workout: Workout) {
+        sessions.finish(workout)
+        clearGuidance()
     }
-    func endSession(_ id: Int64) {
-        guard id == Int64(activeID) else { return }
-        closeEditor(id)
-        activeID = 0
+
+    private func clearGuidance() {
+        guard sessions.activeID == 0 else { return }
         try? FileManager.default.removeItem(at: guidanceURL)
-        UserDefaults.standard.removeObject(forKey: "activeWorkoutID")
     }
 
     func start(_ suggestion: Suggestion) async {
@@ -220,35 +231,77 @@ enum Credentials {
             if exercises.isEmpty { exercises = try await db.read("exercises", as: Catalog.self).exercises }
             let w = try await db.read("workouts"+range, as:[Workout].self)
             let a = try await db.read("activities"+range, as:[Activity].self)
+            let library = try await db.read("routines", as: [Routine].self)
             let p = try await db.read("plans"+range, as:[Plan].self)
             let s = try await db.read("forecast?from="+Day.key(), as:[Suggestion].self)
             guard generation == ticket else { return }
-            workouts = w; activities = a; plans = p; suggestions = s
+            workouts = w; imports = ImportReview(a); plans = p; suggestions = s
+            routines = library
             ready = true
             error = nil
             if !checkedForResume {
                 checkedForResume = true
-                if sheet == nil, UserDefaults.standard.bool(forKey: "editorOpen"), let activeWorkout {
+                if let activeWorkout = sessions.restoreEditor(in: workouts), sheet == nil {
                     present(.workout(activeWorkout))
                 }
             }
         } catch { self.error = error.localizedDescription }
     }
 
+    func saveCredential(_ key: String, provider: String) throws {
+        try Credentials.save(key, provider: provider)
+        updateSchedule()
+    }
+
+    func updateSchedule() {
+        activitySync.updateSchedule(readID: { try Credentials.read()?.id }) { date in
+            guard let date else {
+                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: refreshID)
+                return
+            }
+            let request = BGAppRefreshTaskRequest(identifier: refreshID)
+            request.earliestBeginDate = date
+            try? BGTaskScheduler.shared.submit(request)
+        }
+    }
+
+    func registerRefresh() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshID, using: .main) { task in
+            self.updateSchedule()
+            let delivery = RefreshDelivery {
+                await self.importActivities(force: false)
+            } completion: { success in
+                task.setTaskCompleted(success: success)
+            }
+            task.expirationHandler = { Task { @MainActor in delivery.expire() } }
+        }
+    }
+
     func refresh(force: Bool = true) async {
         await reload()
-        guard !syncing, ready, force || Date().timeIntervalSince(lastAttempt) > 300,
-              let connection = Credentials.load() else { return }
-        syncing = true
-        lastAttempt = Date()
-        defer { syncing = false }
-        do {
-            try await db.sync(provider: connection.provider, key: connection.key)
-            syncMessage = "Synced " + Date().formatted(date:.abbreviated,time:.shortened)
-            await reload()
-        } catch {
-            syncMessage = connection.provider + " sync failed. " + error.localizedDescription
+        if ready { _ = await importActivities(force: force) }
+    }
+
+    private func importActivities(force: Bool) async -> Bool {
+        guard let connection = Credentials.load() else { return false }
+        activitySync.connect(connection.id)
+        let success = await activitySync.run(force: force) { [db] in
+            let session = Credentials.session
+            let generation = session.generation
+            do {
+                let valid = try await session.valid(connection, save: { try Credentials.write($0.encoded()) }) { token in
+                    let oauth = try OAuth()
+                    return try await oauth.tokens(oauth.renew(token), previous: token)
+                }
+                guard !Task.isCancelled, generation == session.generation else { return "cancelled" }
+                return await db.sync(provider: valid.provider, key: valid.key)
+            } catch SignInError.revoked { return "credentials" }
+            catch is CancellationError { return "cancelled" }
+            catch is URLError { return "network" }
+            catch { return "failed" }
         }
+        if success && ready && !Task.isCancelled { await reload() }
+        return success
     }
 
     func save(_ workout: Workout, accepting suggestion: Suggestion? = nil) async throws -> Workout {
@@ -268,7 +321,8 @@ enum Credentials {
     func delete(_ id: Int64) async throws {
         try await write("DELETE","workouts/\(id)")
         accepted.removeValue(forKey: id)
-        endSession(id)
+        sessions.delete(id)
+        clearGuidance()
     }
     func write(_ method: String, _ route: String, _ value: (any Encodable)? = nil) async throws {
         _ = try await db.request(method,route,value)

@@ -283,13 +283,6 @@ private struct TrainingDay: Identifiable {
     var total: Double { activities.compactMap(\.duration).reduce(0, +) }
     var run: Double { activities.filter(\.running).compactMap(\.duration).reduce(0, +) }
     var lift: Double { activities.filter(\.strength).compactMap(\.duration).reduce(0, +) }
-    var pendingPlan: Plan? {
-        plans.first { plan in
-            guard plan.status == "planned" else { return false }
-            if plan.kind == "run" { return !activities.contains(where: \.running) }
-            return !activities.contains(where: \.strength) && !workouts.contains { $0.sets.contains(where: \.completed) }
-        }
-    }
     var empty: Bool { workouts.isEmpty && plans.isEmpty && activities.isEmpty && draft == nil && route == nil }
 }
 
@@ -372,7 +365,8 @@ private struct SessionButtonStyle: ButtonStyle {
 }
 
 private struct SessionSpotlight: View {
-    let today: TrainingDay?
+    let resume: Workout?
+    let pendingPlan: Plan?
     let upcoming: Suggestion?
     let route: Plan?
     @EnvironmentObject private var store: KinisiStore
@@ -462,10 +456,8 @@ private struct SessionSpotlight: View {
 
     var body: some View {
         VStack(alignment: .leading) {
-            if let workout = store.activeWorkout { active(workout) }
-            else if let workout = today?.workouts.first(where: { $0.sets.contains { !$0.completed } }) {
-                active(workout)
-            } else if let plan = today?.pendingPlan {
+            if let resume { active(resume) }
+            else if let plan = pendingPlan {
                 Button { store.present(.plan(plan)) } label: {
                     HStack {
                         heading("Today", title: plan.title, detail: "Review plan")
@@ -790,14 +782,14 @@ struct Dashboard: View {
                     session(lift.title, detail: progress, color: .iris, drag: ScheduledSession(lift, activeID: store.activeWorkout?.id)) {
                         store.present(.workout(lift))
                     }
-                    if let activity = day.activities.first(where: { $0.activityId == lift.garminActivityId }) {
+                    if let activity = day.activities.first(where: { $0.represents(lift.garminActivityId) }) {
                         Button { store.present(.activity(activity)) } label: {
                             Text("Imported · " + activity.detail).font(.caption).foregroundStyle(Color.muted)
                                 .frame(minHeight: 44, alignment: .leading)
                         }
                     }
                 }
-                ForEach(day.activities.filter { !linked.contains($0.activityId) }) { activity in
+                ForEach(day.activities.filter { !$0.linked(to: linked) }) { activity in
                     let run = activity.running ? week.runEstimate(for: activity)?.label : nil
                     let detail = [run, activity.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                     session(activity.activityName, detail: detail,
@@ -843,10 +835,12 @@ struct Dashboard: View {
                 VStack(alignment: .leading, spacing: 16) {
                     periodNav(days)
                     if mode == .week && offset == 0 {
-                        if store.activeWorkout != nil || !week.suggestions.isEmpty || route != nil ||
-                            today?.workouts.contains(where: { $0.sets.contains { !$0.completed } }) == true ||
-                            today?.pendingPlan != nil {
-                            SessionSpotlight(today: today, upcoming: week.suggestions.first, route: route)
+                        let resume = store.sessions.spotlight(today: today?.workouts ?? [])
+                        let plan = today.flatMap {
+                            store.sessions.pendingPlan($0.plans, workouts: $0.workouts, activities: $0.activities)
+                        }
+                        if resume != nil || !week.suggestions.isEmpty || route != nil || plan != nil {
+                            SessionSpotlight(resume: resume, pendingPlan: plan, upcoming: week.suggestions.first, route: route)
                         }
                         goalPanel(week, days: days)
                     }
@@ -938,7 +932,7 @@ private struct ActivityYear: View {
             totals[workout.date, default: 0] += 1
             if let link = workout.garminActivityId { links.insert(link) }
         }
-        for activity in activities where !links.contains(activity.activityId) {
+        for activity in activities where !activity.linked(to: links) {
             totals[String(activity.startTimeLocal.prefix(10)), default: 0] += 1
         }
         return (-363...0).map { day in
