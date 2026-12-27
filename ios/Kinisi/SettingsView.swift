@@ -69,6 +69,10 @@ struct SettingsView: View {
                     Text("Save a private copy to Files before the trial ends. The database includes training history. Profile, preferences and keys are separate. Changes stay on this device.")
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
+                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                   let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+                    LabeledContent("Version", value: "\(version) (\(build))")
+                }
                 Section("Credits") {
                     ForEach(["ATTRIBUTION.md","LICENSE.txt","body-map-license.txt"],id:\.self) { file in
                         if let url = Bundle.main.url(forResource:file,withExtension:nil) {

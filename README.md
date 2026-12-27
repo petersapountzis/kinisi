@@ -76,3 +76,9 @@ node scripts/dev.mjs
 Set `OPENAI_API_KEY` and `KINISI_OPENAI_MODEL` in the Go server process before calling `coachopenai.NewClient()`. Both are required. Choose a Responses model that supports [strict structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses). Keep credentials out of source control, frontend assets and iPhone builds.
 
 `Generate` sends the supplied instructions, input and JSON Schema to OpenAI with `store: false`. Requests have a 60-second timeout, a 4,096-token output limit and a 2 MiB response limit. The caller must validate the returned JSON object and obtain user approval before applying a proposal. This client has no route or workout storage integration.
+
+## Releases
+
+Before a release, update the marketing version and increment the build number for Kinisi and RestWidget in both Xcode configurations. Profile displays the installed version and build. Use a three-part version such as `0.2.0`. Label feature PRs `enhancement` and fixes `bug`. Other PRs appear under Improvements.
+
+After merging, open [Release](https://github.com/petersapountzis/kinisi/actions/workflows/release.yml), select **Run workflow** on `main`, and run it. Go tests, frontend lint and build, and the ARM64 iOS simulator build must pass. The workflow tags the tested commit and generates notes from merged PRs. If main advances during validation, run it again on the new commit. Releases contain source code. Device installation still requires Xcode signing.
