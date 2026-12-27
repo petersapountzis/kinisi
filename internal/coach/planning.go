@@ -105,7 +105,7 @@ const limb = `((my|the|either|both|left|right|upper|lower|of)\s+)*(limbs?|legs?|
 
 const lostAbility = `(lost|loss\s+of)\s+((my|the)\s+)?ability\s+to\s+`
 
-var controlLoss = regexp.MustCompile(`(?i)\b(lost|loss\s+of|no)\s+(all\s+)?control\s+(of|over)\s+` + limb + `\b`)
+var limbFunctionLoss = regexp.MustCompile(`(?i)\b(lost|loss\s+of|no)\s+((all|the)\s+)?(control\s+(of|over)|use\s+of)\s+` + limb + `\b`)
 var movementLoss = regexp.MustCompile(`(?i)\b(` + inability + `|` + lostAbility + `)(walk|move\s+` + limb + `)\b`)
 var sensationLoss = regexp.MustCompile(`(?i)\b(` + inability + `feel|(loss\s+of|lost|no|zero)\s+((almost|nearly|all|any|most|some|of|my|the|normal)\s+)*(sensation|feeling))\b`)
 var concern = regexp.MustCompile(`(?i)\b(paraly[sz]\w*|numb\w*|weak\w*|tingling|bladder|bowel|incontinence|fever|trauma|fall|severe|sharp|radiat\w*|shooting|worsening)\b`)
@@ -117,7 +117,7 @@ var veto = regexp.MustCompile(`(?i)\b(no|not|never|without|avoid|skip|cancel|ign
 func (r Request) Screen() *Proposal {
 	var p Proposal
 	switch {
-	case concern.MatchString(r.Prompt) || sensationLoss.MatchString(r.Prompt) || movementLoss.MatchString(r.Prompt) || controlLoss.MatchString(r.Prompt):
+	case concern.MatchString(r.Prompt) || sensationLoss.MatchString(r.Prompt) || movementLoss.MatchString(r.Prompt) || limbFunctionLoss.MatchString(r.Prompt):
 		p = Notice(SafetyStop, "Stop training and seek urgent medical assessment.")
 	case r.Date == "":
 		p = Notice(Clarify, "Specify one day, for example tomorrow or YYYY-MM-DD.")
