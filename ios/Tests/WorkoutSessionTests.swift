@@ -49,6 +49,24 @@ struct WorkoutSessionTests {
         precondition(!sessions.track(other))
         precondition(stops == 4 && sessions.activeID == 0)
         precondition(sessions.spotlight(today: [other]) == nil)
+        defaults.set(90, forKey: "restSeconds")
+        sessions.finish(lift)
+        precondition(sessions.track(Workout(id: 3, date: Day.key(), title: "Test", sets: [LiftSet(exercise: "Row")])))
+        let beforeRestore = stops
+        sessions.resetAfterRestore()
+        precondition(stops == beforeRestore + 1 && sessions.activeID == 0 && !sessions.isFinished(lift))
+        precondition(!defaults.bool(forKey: "editorOpen") && defaults.integer(forKey: "restSeconds") == 90)
+        let reopened = WorkoutSessions(defaults: defaults) {}
+        precondition(reopened.activeID == 0 && !reopened.isFinished(lift))
+        let recovery = URL(fileURLWithPath: "/tmp/before.db")
+        var failed = TrainingLoadState.opening
+        failed.recordFailure(engineOpen: false)
+        precondition(!failed.allowsRestore)
+        failed.recordFailure(engineOpen: true)
+        let result = failed.restoreResult(recovery: recovery)
+        precondition(result == .reloadFailed(recovery) && result.recovery == recovery)
+        precondition(failed.allowsRestore)
+        precondition(TrainingLoadState.ready.restoreResult(recovery: recovery) == .loaded(recovery))
         print("Workout session checks passed")
     }
 }

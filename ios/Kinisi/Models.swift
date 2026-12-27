@@ -222,6 +222,15 @@ struct WorkoutSessions {
         defaults.removeObject(forKey: "activeWorkoutID")
     }
 
+    mutating func resetAfterRestore() {
+        activeID = 0
+        finished.removeAll()
+        for key in ["activeWorkoutID", "finishedWorkoutDates", "editorOpen"] {
+            defaults.removeObject(forKey: key)
+        }
+        finishRest()
+    }
+
     mutating func delete(_ id: Int64) {
         finished.removeValue(forKey: String(id))
         defaults.set(finished, forKey: "finishedWorkoutDates")
@@ -233,5 +242,32 @@ struct WorkoutSessions {
         finished[String(workout.id)] = workout.date
         defaults.set(finished, forKey: "finishedWorkoutDates")
         end(workout.id)
+    }
+}
+
+enum TrainingLoadState: Equatable {
+    case opening, ready, readFailed
+
+    var allowsRestore: Bool { self != .opening }
+
+    mutating func recordFailure(engineOpen: Bool) {
+        // Keep previously loaded views available after a failed background refresh.
+        if self != .ready && engineOpen { self = .readFailed }
+    }
+
+    func restoreResult(recovery: URL) -> RestoreResult {
+        if self == .ready { return .loaded(recovery) }
+        return .reloadFailed(recovery)
+    }
+}
+
+enum RestoreResult: Equatable {
+    case loaded(URL)
+    case reloadFailed(URL)
+
+    var recovery: URL {
+        switch self {
+        case .loaded(let url), .reloadFailed(let url): return url
+        }
     }
 }

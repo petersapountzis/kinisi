@@ -4,7 +4,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"io"
+	"math"
+	"strings"
 
 	"github.com/petersapountzis/kinisi/internal/store/db"
 	"github.com/petersapountzis/kinisi/internal/store/db/queries"
@@ -211,4 +215,138 @@ func optionalBool(value sql.NullInt64) *bool {
 	}
 	result := value.Int64 != 0
 	return &result
+}
+
+// Swift Int on iPhone has an inclusive lower bound and an exclusive upper bound.
+func fitsDisplayInt(value float64) bool {
+	rounded := math.Round(value)
+	return rounded >= -1<<63 && rounded < 1<<63
+}
+
+// ValidateBackupReads exercises typed reads without running Open's link reconciliation.
+// SQLite integrity checks alone allow text in numeric columns.
+func ValidateBackupReads(ctx context.Context, conn *sql.DB) error {
+	s := &Store{db: conn}
+	// Include all ISO dates and timestamps, even outside the app's display range.
+	const end = "\xff"
+	workouts, err := s.List(ctx, "", end)
+	if err := checkRecords(workouts, err); err != nil {
+		return fmt.Errorf("unreadable workouts: %w", err)
+	}
+	// Mirror LiftSet.volumePounds and bound absolute volume so opposite signs
+	// cannot hide overflow in a displayed subset of workouts.
+	var volume float64
+	for _, workout := range workouts {
+		// Recap sums are independent of load, including timed and bodyweight sets.
+		var reps, duration int
+		for _, set := range workout.Sets {
+			if set.Completed == nil || !*set.Completed {
+				continue
+			}
+			if n := set.Reps; n != nil {
+				if *n < 0 || *n > math.MaxInt-reps {
+					return fmt.Errorf("workout %d reps exceed display range", workout.ID)
+				}
+				reps += *n
+			}
+			if n := set.DurationSeconds; n != nil {
+				if *n < 0 || *n > math.MaxInt-duration {
+					return fmt.Errorf("workout %d duration exceeds display range", workout.ID)
+				}
+				duration += *n
+			}
+			if set.Weight == nil || set.Reps == nil {
+				continue
+			}
+			pounds := *set.Weight
+			if set.Unit == "kg" {
+				pounds *= 2.20462262185
+			}
+			total := pounds * float64(*set.Reps)
+			switch strings.ToLower(set.Exercise) {
+			case "dumbbell bench press", "db bench", "db bench press", "dumbbell bench":
+				total *= 2
+			}
+			volume += math.Abs(total)
+			if !fitsDisplayInt(volume) {
+				return fmt.Errorf("workout volume exceeds display range")
+			}
+		}
+	}
+	activities, err := queries.New(conn).ListGarminActivities(ctx, queries.ListGarminActivitiesParams{StartedLocal_2: end})
+	if err := checkRecords(activities, err); err != nil {
+		return fmt.Errorf("unreadable activities: %w", err)
+	}
+	// Dashboard converts rounded minutes and running pace to Swift Int64.
+	// Bound absolute seconds so any displayed subset also fits.
+	var seconds float64
+	for _, a := range activities {
+		if !fitsDisplayInt(a.AverageHr.Float64) || !fitsDisplayInt(a.MaxHr.Float64) {
+			return fmt.Errorf("activity %d heart rate exceeds display range", a.ID)
+		}
+		if !fitsDisplayInt(a.ElevationGainM.Float64 * 3.28084) {
+			return fmt.Errorf("activity %d elevation exceeds display range", a.ID)
+		}
+		duration := a.DurationS.Float64
+		seconds += math.Abs(duration)
+		if !fitsDisplayInt(seconds / 60) {
+			return fmt.Errorf("activity durations exceed display range")
+		}
+		if distance := a.DistanceM.Float64; distance > 0 && duration > 0 && strings.Contains(strings.ToLower(a.ActivityType), "run") {
+			if !fitsDisplayInt(duration * 1609.344 / distance) {
+				return fmt.Errorf("activity %d pace exceeds display range", a.ID)
+			}
+		}
+	}
+	plans, err := s.Plans(ctx, "", end)
+	if err := checkRecords(plans, err); err != nil {
+		return fmt.Errorf("unreadable plans: %w", err)
+	}
+	// Swift requires an array and a non-null Boolean for every target.
+	for _, plan := range plans {
+		if plan.Sets == nil {
+			return fmt.Errorf("plan %d has null targets", plan.ID)
+		}
+		for _, set := range plan.Sets {
+			if set.Completed == nil {
+				return fmt.Errorf("plan %d target lacks completed flag", plan.ID)
+			}
+		}
+	}
+	routines, err := s.Routines(ctx)
+	if err := checkRecords(routines, err); err != nil {
+		return fmt.Errorf("unreadable routines: %w", err)
+	}
+	for _, routine := range routines {
+		for _, set := range routine.Sets {
+			if set.Completed == nil || *set.Completed {
+				return fmt.Errorf("invalid routine %d completion flag", routine.ID)
+			}
+		}
+		if err := routine.Validate(); err != nil {
+			return fmt.Errorf("invalid routine %d: %w", routine.ID, err)
+		}
+	}
+	if err := checkRecords(s.Food(ctx, "", end)); err != nil {
+		return fmt.Errorf("unreadable food entries: %w", err)
+	}
+	if _, err := s.GarminSyncState(ctx); err != nil {
+		return fmt.Errorf("unreadable sync state: %w", err)
+	}
+	return nil
+}
+
+// SQLite REAL values can scan successfully as infinities, which the mobile
+// API cannot encode. Check one record at a time to bound the JSON buffer.
+func checkRecords[T any](records []T, err error) error {
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(io.Discard)
+	for i := range records {
+		if err := enc.Encode(&records[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }

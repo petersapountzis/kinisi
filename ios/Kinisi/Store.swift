@@ -7,6 +7,7 @@ import SwiftUI
 // Keep synchronous Go calls and JSON decoding away from SwiftUI's main actor.
 private actor Database {
     private var engine: MobileEngine?
+    var isOpen: Bool { engine != nil }
     private func open() throws -> MobileEngine {
         if let engine { return engine }
         let fm = FileManager.default
@@ -49,6 +50,28 @@ private actor Database {
         } onCancel: {
             request.cancel()
         }
+    }
+
+    func stageRestore(_ url: URL) throws -> String {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let db = try open()
+        var coordinationError: NSError?
+        var failure: NSError?
+        var preview = ""
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { file in
+            preview = db.stageRestore(file.path, error: &failure)
+        }
+        if let error = coordinationError ?? failure { throw error }
+        return preview
+    }
+
+    func cancelRestore() { engine?.cancelRestore() }
+
+    func restore() throws -> URL {
+        let recovery = URL.applicationSupportDirectory.appendingPathComponent("Kinisi-before-\(UUID().uuidString).db")
+        try open().restore(recovery.path)
+        return recovery
     }
 
     func export() throws -> URL {
@@ -121,9 +144,49 @@ enum Credentials {
     @Published private(set) var routines: [Routine] = []
     @Published private(set) var plans: [Plan] = []
     @Published var error: String?
+    @Published private(set) var restoring = false
+    var canRestore: Bool { loadState.allowsRestore && !syncing && !startingWorkout && activeWorkout == nil }
+
+    func stageRestore(_ url: URL) async throws -> String {
+        guard canRestore, !restoring else { throw CocoaError(.fileLocking) }
+        restoring = true
+        do { return try await db.stageRestore(url) }
+        catch {
+            await cancelRestore()
+            throw error
+        }
+    }
+
+    func cancelRestore() async {
+        await db.cancelRestore()
+        restoring = false
+    }
+
+    func restore() async throws -> RestoreResult {
+        guard restoring, canRestore else {
+            await cancelRestore()
+            throw CocoaError(.fileLocking)
+        }
+        defer { restoring = false }
+        generation += 1
+        let recovery = try await db.restore()
+        sessions.resetAfterRestore()
+        accepted.removeAll()
+        clearGuidance()
+        workouts = []
+        imports = ImportReview([])
+        routines = []
+        plans = []
+        suggestions = []
+        loadState = .opening
+        await reload()
+        return loadState.restoreResult(recovery: recovery)
+    }
+
+    @Published private var loadState = TrainingLoadState.opening
+    var ready: Bool { loadState == .ready }
     let activitySync = ActivitySync()
     var syncing: Bool { activitySync.running }
-    @Published var ready = false
     @Published private(set) var startingWorkout = false
     @Published private(set) var sessions = WorkoutSessions(defaults: .standard) { RestTimer.shared.finish() }
     private var accepted: [Int64: Suggestion] = [:]
@@ -179,7 +242,7 @@ enum Credentials {
     }
 
     func start(_ suggestion: Suggestion) async {
-        guard !startingWorkout, sheet == nil else { return }
+        guard !restoring, !startingWorkout, sheet == nil else { return }
         if let activeWorkout { present(.workout(activeWorkout)); return }
         // WeeklyPlan can shift the date and explanation around a long run.
         guard suggestions.contains(where: { $0.title == suggestion.title && $0.exercises == suggestion.exercises }) else {
@@ -213,9 +276,9 @@ enum Credentials {
             let p = try await db.read("plans"+range, as:[Plan].self)
             let s = try await db.read("forecast?from="+Day.key(), as:[Suggestion].self)
             guard generation == ticket else { return }
+            loadState = .ready
             workouts = w; imports = ImportReview(a); plans = p; suggestions = s
             routines = library
-            ready = true
             error = nil
             if !checkedForResume {
                 checkedForResume = true
@@ -223,7 +286,12 @@ enum Credentials {
                     present(.workout(activeWorkout))
                 }
             }
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            let open = await db.isOpen
+            guard generation == ticket else { return }
+            loadState.recordFailure(engineOpen: open)
+            self.error = error.localizedDescription
+        }
     }
 
     func saveCredential(_ key: String, provider: String) throws {
@@ -256,12 +324,13 @@ enum Credentials {
     }
 
     func refresh(force: Bool = true) async {
+        guard !restoring else { return }
         await reload()
         if ready { _ = await importActivities(force: force) }
     }
 
     private func importActivities(force: Bool) async -> Bool {
-        guard let connection = Credentials.load() else { return false }
+        guard !restoring, let connection = Credentials.load() else { return false }
         activitySync.connect(connection.id)
         let success = await activitySync.run(force: force) { [db] in
             let session = Credentials.session
