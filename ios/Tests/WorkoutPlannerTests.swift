@@ -12,6 +12,12 @@ import Foundation
         var activity = Activity(activityId: 77, activityName: "Private route", startTimeLocal: "2027-01-04 12:00:00",
                                 notes: "Private", activityType: ActivityType(typeKey: "running"),
                                 distance: 5000, duration: 1500, averageHR: 148)
+        precondition(activity.syncLabel == "Synced from Garmin")
+        var imported = activity
+        imported.activityId = 1 << 51
+        precondition(imported.syncLabel == "Synced from Fitbit")
+        imported.activityId = 2 << 51
+        precondition(imported.syncLabel == "Synced from WHOOP")
         let run = activity
         activity.alternateIDs = [88]
         let planned = Plan(id: 456, date: "2027-01-10", title: "Long run", kind: "run", notes: "Private")
@@ -20,6 +26,17 @@ import Foundation
                                  plans: [planned, Plan(date: "2027-01-11", title: "Later"), Plan(date: "2027-01-05", title: "Skip", status: "skipped")])
         precondition(input.history.count == 2 && input.history.first?.meters == 5000)
         precondition(input.history.last?.sets.count == 1 && input.upcoming.count == 1)
+        precondition(input.history.last?.sets.first?.hold == nil)
+        var rehab = session
+        rehab.title = "Private Lower Rehab"
+        var partial = session
+        partial.sets.append(LiftSet(exercise: "Leg Curl"))
+        for workout in [rehab, partial] {
+            let held = PlannerInput(prompt: "Lift", now: today, goals: input.weeklyGoals,
+                                    workouts: [workout], activities: [], plans: [])
+            let encoded = String(decoding: try held.encoded(), as: UTF8.self)
+            precondition(held.history.first?.sets.first?.hold == true && !encoded.contains("Private"))
+        }
         input.conversation = [.init("Plan a run", reply: "Try this", plans: [planned])]
         let data = try input.encoded()
         let payload = String(decoding: data, as: UTF8.self)

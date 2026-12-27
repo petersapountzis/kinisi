@@ -708,26 +708,38 @@ struct Dashboard: View {
     }
 
     @ViewBuilder
-    private func session(_ name: String, detail: String, color: Color, drag: ScheduledSession? = nil,
+    private func session(_ name: String, detail: String, color: Color, synced: Activity? = nil, drag: ScheduledSession? = nil,
                          action: @escaping () -> Void) -> some View {
         let row = Button(action: action) {
-            HStack(spacing: 12) {
-                Capsule().fill(color).frame(width: 3)
+            HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
                     if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(Color.muted) }
-                }
-                Spacer()
+                }.multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
                 Image(systemName: drag == nil ? "chevron.right" : "line.3.horizontal")
                     .font(.caption).foregroundStyle(Color.muted).accessibilityHidden(true)
             }.frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(SessionButtonStyle())
-        if let drag {
-            row.draggable(drag) {
-                Text(name).font(.headline).padding().background(Color.panel, in: Capsule())
+        HStack(spacing: 12) {
+            Capsule().fill(color).frame(width: 3)
+            VStack(alignment: .leading, spacing: 0) {
+                if let drag {
+                    row.draggable(drag) {
+                        Text(name).font(.headline).padding().background(Color.panel, in: Capsule())
+                    }
+                    .accessibilityHint("Tap to edit or drag to another day.")
+                } else { row }
+                if let synced {
+                    Button { store.present(.activity(synced)) } label: {
+                        Label(synced.syncLabel, systemImage: "arrow.triangle.2.circlepath")
+                            .font(.caption.weight(.medium)).foregroundStyle(Color.iris)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityHint("Open activity details")
+                }
             }
-            .accessibilityHint("Tap to edit or drag to another day.")
-        } else { row }
+        }.fixedSize(horizontal: false, vertical: true)
     }
 
     private func dayRow(_ day: TrainingDay, linked: Set<Int64>, week: WeeklyPlan) -> some View {
@@ -779,19 +791,16 @@ struct Dashboard: View {
                 }
                 ForEach(day.workouts) { lift in
                     let progress = "\(lift.sets.filter(\.completed).count)/\(lift.sets.count) sets"
-                    session(lift.title, detail: progress, color: .iris, drag: ScheduledSession(lift, activeID: store.activeWorkout?.id)) {
+                    let activity = day.activities.first { $0.represents(lift.garminActivityId) }
+                    let detail = [progress, activity?.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                    session(lift.title, detail: detail, color: .iris, synced: activity,
+                            drag: ScheduledSession(lift, activeID: store.activeWorkout?.id)) {
                         store.present(.workout(lift))
-                    }
-                    if let activity = day.activities.first(where: { $0.represents(lift.garminActivityId) }) {
-                        Button { store.present(.activity(activity)) } label: {
-                            Text("Imported · " + activity.detail).font(.caption).foregroundStyle(Color.muted)
-                                .frame(minHeight: 44, alignment: .leading)
-                        }
                     }
                 }
                 ForEach(day.activities.filter { !$0.linked(to: linked) }) { activity in
                     let run = activity.running ? week.runEstimate(for: activity)?.label : nil
-                    let detail = [run, activity.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                    let detail = [run, activity.detail, activity.syncLabel].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                     session(activity.activityName, detail: detail,
                             color: activity.running ? .gold : activity.strength ? .iris : .muted) {
                         store.present(.activity(activity))

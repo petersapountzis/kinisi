@@ -414,6 +414,10 @@ extension Activity {
         }
     }
 
+    var syncLabel: String {
+        sourceName == "Unknown" ? "Synced activity" : "Synced from " + sourceName
+    }
+
     func represents(_ link: Int64?) -> Bool {
         guard let link else { return false }
         return id == link || alternateIDs?.contains(link) == true
