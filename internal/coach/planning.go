@@ -107,7 +107,9 @@ var discomfort = regexp.MustCompile(`(?i)\b(uncomfortable|discomfort|hurts?|pain
 // Recognize function and loss independently of word order and modifiers.
 // Unrecognized context must also pass the full request grammar below.
 var physicalFunction = regexp.MustCompile(`(?i)\b(walk\w*|stand\w*|mov\w*|use|control|function\w*|feel\w*|sensation|strength|limbs?|legs?|arms?|hands?|feet|foot|fingers?|toes?|balance|weight)\b`)
-var loss = regexp.MustCompile(`(?i)\b(lost|loss|losing|gone|unable|cannot|can\s+not|can['’]?t|won['’]?t|couldn['’]?t|no|zero|stopped|failed|gave out|giving out|give out|buckl\w*|unresponsive|sudden\w*|difficulty|struggl\w*|impossible)\b`)
+var loss = regexp.MustCompile(`(?i)\b(lost|loss|losing|gone|unable|incapable|cannot|can\s+not|can['’]?t|won['’]?t|couldn['’]?t|no|zero|stopped|failed|gave out|giving out|give out|buckl\w*|unresponsive|sudden\w*|difficulty|struggl\w*|impossible)\b`)
+
+var neitherFunctions = regexp.MustCompile(`(?i)\bneither\s+(of\s+)?(my\s+)?(legs?|arms?|hands?|foot|feet)\s+(is\s+|are\s+)?(works?|working|functions?|functioning|moves?|moving)\b`)
 
 var symptomDenial = regexp.MustCompile(`(?i)\bno\s+(other\s+)?symptoms?\b`)
 
@@ -117,12 +119,18 @@ func reportsFunctionLoss(prompt string) bool {
 	for _, statement := range strings.FieldsFunc(prompt, func(r rune) bool {
 		return strings.ContainsRune(".!?;", r)
 	}) {
-		if physicalFunction.MatchString(statement) && loss.MatchString(symptomDenial.ReplaceAllString(statement, " ")) {
+		if neitherFunctions.MatchString(statement) || physicalFunction.MatchString(statement) && loss.MatchString(symptomDenial.ReplaceAllString(statement, " ")) {
 			return true
 		}
 	}
 	return false
 }
+
+// Only remove explicitly denied symptoms from safety checks. Restrict lists
+// to "or" so a new clause or an affirmative symptom remains visible.
+const symptomNoun = `(weakness|numbness|tingling|fever|incontinence|paralysis|trauma)`
+
+var deniedConcerns = regexp.MustCompile(`(?i)\b(no|without)\s+` + symptomNoun + `(\s+or\s+` + symptomNoun + `)*\b`)
 
 var concern = regexp.MustCompile(`(?i)\b(paraly[sz]\w*|numb\w*|weak\w*|tingling|bladder|bowel|incontinence|fever|trauma|fall|severe|sharp|radiat\w*|shooting|worsening)\b`)
 
@@ -159,8 +167,9 @@ var veto = regexp.MustCompile(`(?i)\b(no|not|never|without|avoid|skip|cancel|ign
 
 func (r Request) Screen() *Proposal {
 	var p Proposal
+	safetyText := deniedConcerns.ReplaceAllString(r.Prompt, " ")
 	switch {
-	case concern.MatchString(r.Prompt) || reportsFunctionLoss(r.Prompt):
+	case concern.MatchString(safetyText) || reportsFunctionLoss(safetyText):
 		p = Notice(SafetyStop, "Stop training and seek urgent medical assessment.")
 	case r.Date == "":
 		p = Notice(Clarify, "Specify one day, for example tomorrow or YYYY-MM-DD.")
