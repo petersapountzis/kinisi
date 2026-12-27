@@ -92,6 +92,15 @@ import Foundation
         precondition(history.chats.map(\.id) == Array(five.prefix(3)))
         other = try launch("Sam")
         precondition(other.chats.count == 1 && other.messages.first?.prompt == "Separate")
+        // A failed disk write must leave the conversation available for retry.
+        try FileManager.default.removeItem(at: directory)
+        let active = other.activeID!
+        do {
+            try other.delete(active)
+            preconditionFailure("Deletion requires a writable archive")
+        } catch {
+            precondition(other.activeID == active && other.chats.count == 1, "Lost chat after failed delete")
+        }
         print("Planner context, draft and history checks passed")
     }
 }

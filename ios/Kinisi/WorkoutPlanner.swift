@@ -176,16 +176,17 @@ struct CoachHistory {
         chats.insert(latest, at: 0)
         chats = Array(chats.prefix(5))
         activeID = latest.id
-        try persist()
+        try persist(chats)
     }
 
     mutating func delete(_ id: UUID) throws {
-        chats.removeAll { $0.id == id }
+        let remaining = chats.filter { $0.id != id }
+        try persist(remaining)
+        chats = remaining
         if activeID == id { activeID = nil }
-        try persist()
     }
 
-    private func persist() throws {
+    private func persist(_ chats: [CoachChat]) throws {
         try JSONEncoder().encode(chats).write(to: file, options: [.atomic, .completeFileProtection])
     }
 }
