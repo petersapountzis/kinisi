@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 // Deliberately exclude personal notes, workout IDs, GPS, biometrics and provider names.
 struct PlannerInput: Encodable {
@@ -34,10 +35,10 @@ struct PlannerInput: Encodable {
         let prompt, reply: String
         let drafts: [Session]
 
-        init(_ request: String, _ response: PlannerReply) {
+        init(_ request: String, reply: String, plans: [Plan]) {
             prompt = request
-            reply = response.message
-            drafts = response.plans.map {
+            self.reply = reply
+            drafts = plans.map {
                 Session(date: $0.date, kind: $0.kind, title: $0.title, sets: $0.sets.map(Target.init))
             }
         }
@@ -100,7 +101,96 @@ struct PlannerReply: Decodable {
     }
 }
 
-#if canImport(UIKit)
+struct SelectedDraft: Identifiable, Codable {
+    var id = UUID()
+    let plan: Plan
+    var saved = false
+}
+
+struct Exchange: Identifiable, Codable {
+    var id = UUID()
+    let prompt, reply: String
+    var drafts: [SelectedDraft]
+}
+
+struct CoachChat: Identifiable, Codable {
+    var id = UUID()
+    var updated: Date
+    var messages: [Exchange]
+
+    var title: String {
+        let words = messages.first?.prompt.split(whereSeparator: \.isWhitespace) ?? []
+        return String(words.joined(separator: " ").prefix(48))
+    }
+}
+
+struct CoachHistory {
+    private let file: URL
+    private(set) var chats: [CoachChat] = []
+    private(set) var activeID: UUID?
+
+    init(profile: String, directory: URL = .applicationSupportDirectory) throws {
+        let name = profile.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digest = SHA256.hash(data: Data(name.utf8)).map { String(format: "%02x", $0) }.joined()
+        file = directory.appendingPathComponent("coach-\(digest).json")
+        do {
+            chats = try JSONDecoder().decode([CoachChat].self, from: Data(contentsOf: file))
+            activeID = chats.first?.id
+        } catch CocoaError.fileReadNoSuchFile {
+            // First visit for this profile.
+        }
+    }
+
+    private var active: CoachChat? { chats.first { $0.id == activeID } }
+    var messages: [Exchange] { active?.messages ?? [] }
+    var context: [PlannerInput.Turn] {
+        messages.suffix(3).map {
+            PlannerInput.Turn($0.prompt, reply: $0.reply, plans: $0.drafts.map(\.plan))
+        }
+    }
+
+    mutating func open(_ id: UUID?) { activeID = id }
+
+    mutating func append(_ prompt: String, reply: PlannerReply, now: Date = Date()) throws {
+        var chat = active ?? CoachChat(updated: now, messages: [])
+        chat.messages.append(Exchange(prompt: prompt, reply: reply.message,
+                                      drafts: reply.plans.map { SelectedDraft(plan: $0) }))
+        try update(chat, now: now)
+    }
+
+    mutating func markSaved(_ id: UUID, now: Date = Date()) throws {
+        guard var chat = active else { return }
+        for index in chat.messages.indices {
+            if let draft = chat.messages[index].drafts.firstIndex(where: { $0.id == id }) {
+                chat.messages[index].drafts[draft].saved = true
+                try update(chat, now: now)
+                return
+            }
+        }
+    }
+
+    private mutating func update(_ chat: CoachChat, now: Date) throws {
+        var latest = chat
+        latest.updated = now
+        chats.removeAll { $0.id == latest.id }
+        chats.insert(latest, at: 0)
+        chats = Array(chats.prefix(5))
+        activeID = latest.id
+        try persist()
+    }
+
+    mutating func delete(_ id: UUID) throws {
+        chats.removeAll { $0.id == id }
+        if activeID == id { activeID = nil }
+        try persist()
+    }
+
+    private func persist() throws {
+        try JSONEncoder().encode(chats).write(to: file, options: [.atomic, .completeFileProtection])
+    }
+}
+
+#if canImport(UIKit) && !PLANNER_TESTS
 import SwiftUI
 import Mobile
 
@@ -168,26 +258,22 @@ struct OpenAISettings: View {
     }
 }
 
-private struct SelectedDraft: Identifiable {
-    let id = UUID()
-    let plan: Plan
-}
-
-private struct Exchange: Identifiable {
-    let id = UUID()
-    let turn: PlannerInput.Turn
-    let drafts: [SelectedDraft]
-}
-
 struct WorkoutPlanner: View {
+    @AppStorage("profileName") private var profile = ""
+    var body: some View { CoachView(profile: profile).id(profile) }
+}
+
+private struct CoachView: View {
+    let profile: String
     @EnvironmentObject private var store: KinisiStore
     @AppStorage("weeklyMiles") private var miles = 0.0
     @AppStorage("weeklyRuns") private var runs = 0
     @AppStorage("weeklyLifts") private var lifts = 0
     @State private var prompt = ""
-    @State private var messages: [Exchange] = []
+    @State private var history: CoachHistory?
+    @State private var showingHistory = false
+    private var messages: [Exchange] { history?.messages ?? [] }
     @State private var selected: SelectedDraft?
-    @State private var saved = Set<UUID>()
     @State private var pending: String?
     @State private var problem = ""
     @State private var details = false
@@ -203,8 +289,8 @@ struct WorkoutPlanner: View {
                             suggestions
                         }
                         ForEach(messages) { message in
-                            question(message.turn.prompt)
-                            Text(message.turn.reply).textSelection(.enabled)
+                            question(message.prompt)
+                            Text(message.reply).textSelection(.enabled)
                             ForEach(message.drafts) { draft in
                                 draftRow(draft)
                             }
@@ -218,6 +304,9 @@ struct WorkoutPlanner: View {
                     }.padding().frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .onChange(of: history?.activeID, initial: true) {
+                    proxy.scrollTo("end", anchor: .bottom)
+                }
                 .onChange(of: pending) {
                     withAnimation { proxy.scrollTo("end", anchor: .bottom) }
                 }
@@ -225,6 +314,12 @@ struct WorkoutPlanner: View {
             composer
         }
         .background(Color.paper)
+        .onAppear {
+            guard history == nil else { return }
+            do { history = try CoachHistory(profile: profile) }
+            catch { problem = "Couldn’t open Coach history. Reopen Coach to retry." }
+        }
+        .sheet(isPresented: $showingHistory) { historySheet }
         .alert("What goes to OpenAI?", isPresented: $details) {
             Button("OK") {}
         } message: {
@@ -238,7 +333,47 @@ struct WorkoutPlanner: View {
             }
         }
         .sheet(item: $selected) { draft in
-            PlanEditor(plan: draft.plan, onDraftSaved: { saved.insert(draft.id) })
+            PlanEditor(plan: draft.plan, onDraftSaved: {
+                do { try history?.markSaved(draft.id) }
+                catch { problem = "Workout saved, but Coach couldn’t record its saved status." }
+            })
+        }
+    }
+
+    private func switchChat(_ id: UUID?) {
+        history?.open(id)
+        prompt = ""
+        problem = ""
+        showingHistory = false
+    }
+
+    private var historySheet: some View {
+        NavigationStack {
+            List {
+                ForEach(history?.chats ?? []) { chat in
+                    Button { switchChat(chat.id) } label: {
+                        VStack(alignment: .leading) {
+                            Text(chat.title).lineLimit(1)
+                            Text(chat.updated, format: .dateTime.month().day().year().hour().minute())
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .swipeActions {
+                        Button("Delete", role: .destructive) {
+                            let current = history?.activeID == chat.id
+                            do {
+                                try history?.delete(chat.id)
+                                if current { switchChat(nil) }
+                            } catch {
+                                showingHistory = false
+                                problem = "Couldn’t delete this chat."
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Coach history")
+            .toolbar { Button("Done") { showingHistory = false } }
         }
     }
 
@@ -267,7 +402,7 @@ struct WorkoutPlanner: View {
 
     private func draftRow(_ draft: SelectedDraft) -> some View {
         let plan = draft.plan
-        let done = saved.contains(draft.id)
+        let done = draft.saved
         return Button { selected = draft } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
@@ -291,12 +426,15 @@ struct WorkoutPlanner: View {
                     Label("OpenAI · Training context", systemImage: "info.circle").font(.caption)
                 }.foregroundStyle(.secondary)
                 Spacer()
+                if history?.chats.isEmpty == false {
+                    Button("Coach history", systemImage: "clock.arrow.circlepath") {
+                        editing = false
+                        showingHistory = true
+                    }.labelStyle(.iconOnly).disabled(pending != nil)
+                }
                 if !messages.isEmpty {
                     Button("New chat", systemImage: "square.and.pencil") {
-                        messages.removeAll()
-                        saved.removeAll()
-                        problem = ""
-                        prompt = ""
+                        switchChat(nil)
                     }.labelStyle(.iconOnly).disabled(pending != nil)
                 }
             }
@@ -306,7 +444,7 @@ struct WorkoutPlanner: View {
                 Button(action: send) {
                     Image(systemName: "arrow.up.circle.fill").font(.title).frame(width: 44, height: 44)
                 }.accessibilityLabel("Send to OpenAI")
-                    .disabled(pending != nil || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(history == nil || pending != nil || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }.padding(4).overlay(RoundedRectangle(cornerRadius: 18).stroke(.secondary.opacity(0.35)))
         }.padding()
     }
@@ -316,7 +454,7 @@ struct WorkoutPlanner: View {
         guard PlannerKey.saved else { setup = true; return }
         var input = PlannerInput(prompt: prompt, goals: .init(miles: miles, runs: runs, lifts: lifts),
                                  workouts: store.workouts, activities: store.activities, plans: store.plans)
-        input.conversation = messages.suffix(3).map(\.turn)
+        input.conversation = history?.context ?? []
         pending = prompt
         prompt = ""
         problem = ""
@@ -326,8 +464,8 @@ struct WorkoutPlanner: View {
                 let body = String(decoding: try input.encoded(), as: UTF8.self)
                 let response = try await PlannerKey.generate(body)
                 let reply = try PlannerReply.decode(response)
-                messages.append(Exchange(turn: .init(input.prompt, reply),
-                                         drafts: reply.plans.map { SelectedDraft(plan: $0) }))
+                do { try history?.append(input.prompt, reply: reply) }
+                catch { problem = "Couldn’t save this conversation to your iPhone." }
             } catch {
                 prompt = input.prompt
                 problem = error.localizedDescription

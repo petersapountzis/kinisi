@@ -20,7 +20,7 @@ import Foundation
                                  plans: [planned, Plan(date: "2027-01-11", title: "Later"), Plan(date: "2027-01-05", title: "Skip", status: "skipped")])
         precondition(input.history.count == 2 && input.history.first?.meters == 5000)
         precondition(input.history.last?.sets.count == 1 && input.upcoming.count == 1)
-        input.conversation = [.init("Plan a run", PlannerReply(action: "propose", message: "Try this", plans: [planned]))]
+        input.conversation = [.init("Plan a run", reply: "Try this", plans: [planned])]
         let data = try input.encoded()
         let payload = String(decoding: data, as: UTF8.self)
         for field in ["Private", "Skipped", "average_hr", "activity_id", "321", "456", "2026-12-07", "2027-01-11"] {
@@ -37,6 +37,61 @@ import Foundation
                     draft.replacingOccurrences(of: "false", with: "true")] {
             precondition((try? PlannerReply.decode(Data(bad.utf8))) == nil)
         }
-        print("Planner context and draft checks passed")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func launch(_ profile: String = "Alex") throws -> CoachHistory {
+            try CoachHistory(profile: profile, directory: directory)
+        }
+        var history = try launch()
+        let first = "  Plan\n" + String(repeating: "legs ", count: 12)
+        try history.append(first, reply: response, now: today)
+        let original = history.activeID!
+        let draftID = history.messages[0].drafts[0].id
+        let clarification = PlannerReply(action: "clarify", message: "How long?", plans: [])
+        for index in 1...4 {
+            history.open(nil)
+            try history.append("Other \(index)", reply: clarification)
+        }
+        let five = history.chats.map(\.id)
+        history.open(nil)
+        precondition(history.context.isEmpty && history.chats.count == 5)
+        history = try launch(" Alex ")
+        precondition(history.chats.map(\.id) == five && history.activeID == five.first)
+        history.open(original)
+        precondition(history.chats.last?.updated == today && history.chats.last?.title.count == 48)
+        precondition(history.messages[0].prompt == first && history.messages[0].reply == "Draft")
+        let restored = history.messages[0].drafts[0]
+        precondition(restored.id == draftID && restored.plan == response.plans[0] && !restored.saved)
+        precondition(history.context[0].drafts.first?.sets.first?.exerciseId == "364")
+        try history.markSaved(draftID)
+        history = try launch()
+        precondition(history.activeID == original && history.messages[0].drafts[0].saved)
+        for index in 1...4 { try history.append("Follow \(index)", reply: clarification) }
+        history = try launch()
+        precondition(history.messages.count == 5 && history.messages[0].drafts[0].saved)
+        precondition(history.context.map(\.prompt) == ["Follow 2", "Follow 3", "Follow 4"])
+        let archive = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        let json = try String(contentsOf: archive[0], encoding: .utf8)
+        for field in ["weeklyGoals", "history", "upcoming", "Private", "apiKey", "credentials"] {
+            precondition(!json.contains(field))
+        }
+        var other = try launch("Sam")
+        precondition(other.chats.isEmpty)
+        try other.append("Separate", reply: clarification)
+        history.open(nil)
+        try history.append("Sixth", reply: clarification)
+        history = try launch()
+        precondition(history.chats.count == 5 && history.chats.first?.title == "Sixth")
+        precondition(!history.chats.contains { $0.id == five[3] })
+        try history.delete(original)
+        precondition(history.messages.first?.prompt == "Sixth")
+        try history.delete(history.activeID!)
+        precondition(history.messages.isEmpty && history.context.isEmpty)
+        history = try launch()
+        precondition(history.chats.map(\.id) == Array(five.prefix(3)))
+        other = try launch("Sam")
+        precondition(other.chats.count == 1 && other.messages.first?.prompt == "Separate")
+        print("Planner context, draft and history checks passed")
     }
 }
