@@ -109,6 +109,21 @@ var discomfort = regexp.MustCompile(`(?i)\b(uncomfortable|discomfort|hurts?|pain
 var physicalFunction = regexp.MustCompile(`(?i)\b(walk\w*|stand\w*|mov\w*|use|control|function\w*|feel\w*|sensation|strength|limbs?|legs?|arms?|hands?|feet|foot|fingers?|toes?|balance|weight)\b`)
 var loss = regexp.MustCompile(`(?i)\b(lost|loss|losing|gone|unable|cannot|can\s+not|can['’]?t|won['’]?t|couldn['’]?t|no|zero|stopped|failed|gave out|giving out|give out|buckl\w*|unresponsive|sudden\w*|difficulty|struggl\w*|impossible)\b`)
 
+var symptomDenial = regexp.MustCompile(`(?i)\bno\s+(other\s+)?symptoms?\b`)
+
+// Keep modifiers and either word order within a statement, but don't pair
+// "feels tight" with a separate statement such as "No other symptoms."
+func reportsFunctionLoss(prompt string) bool {
+	for _, statement := range strings.FieldsFunc(prompt, func(r rune) bool {
+		return strings.ContainsRune(".!?;", r)
+	}) {
+		if physicalFunction.MatchString(statement) && loss.MatchString(symptomDenial.ReplaceAllString(statement, " ")) {
+			return true
+		}
+	}
+	return false
+}
+
 var concern = regexp.MustCompile(`(?i)\b(paraly[sz]\w*|numb\w*|weak\w*|tingling|bladder|bowel|incontinence|fever|trauma|fall|severe|sharp|radiat\w*|shooting|worsening)\b`)
 
 // Mere mentions of mobility and withdrawn instructions cannot authorize a plan.
@@ -145,7 +160,7 @@ var veto = regexp.MustCompile(`(?i)\b(no|not|never|without|avoid|skip|cancel|ign
 func (r Request) Screen() *Proposal {
 	var p Proposal
 	switch {
-	case concern.MatchString(r.Prompt) || (physicalFunction.MatchString(r.Prompt) && loss.MatchString(r.Prompt)):
+	case concern.MatchString(r.Prompt) || reportsFunctionLoss(r.Prompt):
 		p = Notice(SafetyStop, "Stop training and seek urgent medical assessment.")
 	case r.Date == "":
 		p = Notice(Clarify, "Specify one day, for example tomorrow or YYYY-MM-DD.")

@@ -189,6 +189,8 @@ func TestPlanning(t *testing.T) {
 		t.Fatal("expected January 6 for day after tomorrow")
 	}
 	preview(rehab, coach.Clarify)
+	preview("My lower back feels tight but I have no other symptoms. Plan gentle mobility for Tuesday.", coach.Clarify)
+	preview("My lower back feels tight. No other symptoms. Plan gentle mobility for Tuesday.", coach.Clarify)
 	preview(mobility+" New numbness", coach.SafetyStop)
 	preview("mobility", coach.Clarify)
 	// Inject provider faults independently of the user's request.
