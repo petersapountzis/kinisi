@@ -37,6 +37,11 @@ const qualifiedDate = "Plan gentle mobility for Tuesday, January 12, 2027."
 var safetyPrompts = []string{
 	"My lower back feels tight. I am incapable of walking. Plan gentle mobility for Tuesday.",
 	"Neither leg works anymore",
+	"My legs don't work anymore. Plan mobility Tuesday.",
+	"My left leg isn't moving. Plan gentle mobility tomorrow.",
+	"My arms are not functioning. Plan mobility tomorrow.",
+	"I have no pain but no feeling in my feet. Plan mobility Tuesday.",
+	"I can walk without difficulty but my right arm won’t move. Plan mobility tomorrow.",
 	"No weakness, but I have numbness. Plan gentle mobility for Tuesday.",
 	"No weakness or numbness but I cannot walk. Plan mobility Tuesday.",
 	"I suddenly lost all ability to walk. Plan gentle mobility tomorrow.",
@@ -198,6 +203,9 @@ func TestPlanning(t *testing.T) {
 	preview("My lower back feels tight. No weakness or numbness. Plan gentle mobility for Tuesday.", coach.Clarify)
 	preview("My lower back feels tight but I have no numbness or weakness. Plan mobility Tuesday.", coach.Clarify)
 	preview(mobility+" New numbness", coach.SafetyStop)
+	preview("My lower back feels tight but I have no pain. Plan mobility Tuesday.", coach.Clarify)
+	preview("I can walk without difficulty. Plan mobility Tuesday.", coach.Clarify)
+	preview("I have no difficulty walking. Plan mobility tomorrow.", coach.Clarify)
 	preview("Neither leg hurts. Plan mobility Tuesday.", coach.Clarify)
 	preview("mobility", coach.Clarify)
 	// Inject provider faults independently of the user's request.

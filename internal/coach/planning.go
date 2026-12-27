@@ -107,19 +107,27 @@ var discomfort = regexp.MustCompile(`(?i)\b(uncomfortable|discomfort|hurts?|pain
 // Recognize function and loss independently of word order and modifiers.
 // Unrecognized context must also pass the full request grammar below.
 var physicalFunction = regexp.MustCompile(`(?i)\b(walk\w*|stand\w*|mov\w*|use|control|function\w*|feel\w*|sensation|strength|limbs?|legs?|arms?|hands?|feet|foot|fingers?|toes?|balance|weight)\b`)
-var loss = regexp.MustCompile(`(?i)\b(lost|loss|losing|gone|unable|incapable|cannot|can\s+not|can['’]?t|won['’]?t|couldn['’]?t|no|zero|stopped|failed|gave out|giving out|give out|buckl\w*|unresponsive|sudden\w*|difficulty|struggl\w*|impossible)\b`)
+var loss = regexp.MustCompile(`(?i)\b(lost|loss|losing|gone|unable|incapable|cannot|can\s+not|can['’]?t|won['’]?t|couldn['’]?t|stopped|failed|gave out|giving out|give out|buckl\w*|unresponsive|sudden\w*|difficulty|struggl\w*|impossible)\b`)
 
-var neitherFunctions = regexp.MustCompile(`(?i)\bneither\s+(of\s+)?(my\s+)?(legs?|arms?|hands?|foot|feet)\s+(is\s+|are\s+)?(works?|working|functions?|functioning|moves?|moving)\b`)
+const limb = `(legs?|arms?|hands?|foot|feet|fingers?|toes?|limbs?)`
+const limbAction = `(works?|working|functions?|functioning|moves?|moving)`
 
-var symptomDenial = regexp.MustCompile(`(?i)\bno\s+(other\s+)?symptoms?\b`)
+var neitherFunctions = regexp.MustCompile(`(?i)\bneither\s+(of\s+)?(my\s+)?` + limb + `\s+(is\s+|are\s+)?` + limbAction + `\b`)
+var negatedFunction = regexp.MustCompile(`(?i)\b` + limb + `\s+(suddenly\s+)?(do|does|did|is|are|was|were)(n['’]?t|\s+not)\s+(really\s+|even\s+)?` + limbAction + `\b`)
 
-// Keep modifiers and either word order within a statement, but don't pair
-// "feels tight" with a separate statement such as "No other symptoms."
+// Bind "no" to the missing ability, so "feels tight" and "no pain"
+// cannot combine into a report of lost function.
+var absentFunction = regexp.MustCompile(`(?i)\b(no|zero)\s+(remaining\s+)?(feeling|sensation|strength|control|use|movement|function|ability to (walk|stand|move|feel|balance))\b`)
+var noLongerFunctions = regexp.MustCompile(`(?i)\bno\s+longer\s+(can\s+|able\s+to\s+)?(walk|stand|move|feel|use|control|balance|lift|bend|bear weight|have (feeling|sensation|strength|control)|` + limbAction + `)\b`)
+var deniedLoss = regexp.MustCompile(`(?i)\b(no|without)\s+(any\s+)?(difficulty|loss|struggling)\b`)
+var clauseBreak = regexp.MustCompile(`(?i)[.!?;]|\b(but|however)\b`)
+
 func reportsFunctionLoss(prompt string) bool {
-	for _, statement := range strings.FieldsFunc(prompt, func(r rune) bool {
-		return strings.ContainsRune(".!?;", r)
-	}) {
-		if neitherFunctions.MatchString(statement) || physicalFunction.MatchString(statement) && loss.MatchString(symptomDenial.ReplaceAllString(statement, " ")) {
+	for _, clause := range clauseBreak.Split(prompt, -1) {
+		clause = deniedLoss.ReplaceAllString(clause, " ")
+		if neitherFunctions.MatchString(clause) || negatedFunction.MatchString(clause) ||
+			absentFunction.MatchString(clause) || noLongerFunctions.MatchString(clause) ||
+			physicalFunction.MatchString(clause) && loss.MatchString(clause) {
 			return true
 		}
 	}
