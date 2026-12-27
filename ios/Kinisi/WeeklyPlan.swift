@@ -96,12 +96,15 @@ private struct RunProfile {
 
 // Compare like units within each sport before averaging their relative changes.
 // Use counts for an entire sport when some sessions lack miles or set records.
-private struct TrainingLoad {
+struct TrainingLoad {
     var summary = "No sessions"
-    var detail = "No runs or lifts logged in the last seven days."
+    var detail = "0 runs · 0 lifts"
     var elevated = false
 
-    init(activities: [Activity], workouts: [Workout], boundaries: [String], today: String) {
+    init(activities: [Activity], workouts: [Workout], ending end: Date) {
+        let calendar = Calendar(identifier: .gregorian)
+        let boundaries = (0...4).map { Day.key(calendar.date(byAdding: .day, value: -6 - 7 * $0, to: end)!) }
+        let today = Day.key(end)
         let recent = activities.filter { $0.localDay >= boundaries.last! && $0.localDay <= today }
         let runs = recent.filter(\.running)
         let lifts = workouts.filter { $0.date >= boundaries.last! && $0.date <= today && $0.sets.contains(where: \.completed) }
@@ -128,7 +131,7 @@ private struct TrainingLoad {
         let weeks = sports.compactMap { $0.lastIndex(where: { $0 > 0 }) }.min() ?? 0
         guard weeks >= 2, sports.allSatisfy({ $0.dropFirst().prefix(weeks).filter { $0 > 0 }.count >= 2 }) else {
             summary = "Learning baseline"
-            detail = totals + ". Log each sport in at least two prior weeks for a comparison."
+            detail = totals
             return
         }
         let ratios = sports.map { $0[0] * Double(weeks) / $0.dropFirst().prefix(weeks).reduce(0, +) }
@@ -136,7 +139,7 @@ private struct TrainingLoad {
         elevated = ratio > 1.2
         let change = ((ratio - 1) * 100).rounded()
         summary = change == 0 ? "At usual volume" : String(format: "%+.0f%% vs usual", change)
-        detail = totals + " vs the prior \(weeks) weeks." + (sports.count == 2 ? " Both sports count equally." : "")
+        detail = totals + " vs. prior \(weeks) weeks"
     }
 }
 
@@ -184,8 +187,7 @@ struct WeeklyPlan {
         let week = Set(keys.prefix(7))
         let now = keys[index]
         runningHistory = activities.filter { $0.running && $0.localDay <= now }
-        let load = TrainingLoad(activities: activities, workouts: workouts,
-                                boundaries: (0...4).map { key(index - 6 - 7 * $0) }, today: now)
+        let load = TrainingLoad(activities: activities, workouts: workouts, ending: today)
         loadSummary = load.summary
         loadDetail = load.detail
         let logged = activities.filter { week.contains($0.localDay) && $0.localDay <= now }
@@ -288,11 +290,9 @@ struct WeeklyPlan {
         let budget = max(0, unallocated - bookings.compactMap(\.plannedMiles).reduce(0,+))
         let share = budget / Double(max(1, left + unknown))
         if mileGoal > 0 && unallocated < 0.05 {
-            message = "Mileage goal reached."
             return
         }
         if left == 0 || (mileGoal > 0 && budget < 0.05) {
-            message = bookings.isEmpty ? "Run goal reached." : "Your remaining runs are on the calendar."
             return
         }
         let candidates = (index..<7).filter { !busy.contains(keys[$0]) }
@@ -352,11 +352,11 @@ struct WeeklyPlan {
         if best.count < left {
             message = "Only \(best.count) of \(left) remaining runs fit on open days."
         } else if limited {
-            message = "Distances are capped to avoid cramming missed miles into one run."
+            message = "Run distances capped"
         } else if mileGoal > 0 {
             message = String(format: "%.1f mi left this week", unallocated)
-        } else {
-            message = typical > 0 ? "Based on your median run over eight weeks." : "Choose a distance when you add a run."
+        } else if typical == 0 {
+            message = "Choose a run distance."
         }
     }
 }
@@ -393,14 +393,61 @@ enum ScheduledSession: Codable, Equatable {
     }
 }
 
+struct SpotlightDay: Identifiable {
+    let date: Date
+    var id: String { Day.key(date) }
+    var workouts: [Workout] = []
+    var plans: [Plan] = []
+    var suggestion: Suggestion?
+    var run: Plan?
+    var completed = false
+    var titles: [String] {
+        let saved = workouts.map(\.title) + plans.map(\.title)
+        return saved.isEmpty ? [suggestion?.title, run?.title].compactMap { $0 } : saved
+    }
+    var hasSession: Bool { !titles.isEmpty }
+}
+
 extension WorkoutSessions {
-    func pendingPlan(_ plans: [Plan], workouts: [Workout], activities: [Activity]) -> Plan? {
-        plans.first { plan in
-            guard plan.status == "planned" else { return false }
-            if plan.kind == "run" { return !activities.contains(where: \.running) }
-            return !activities.contains(where: \.strength) && !workouts.contains { !isFinished($0) && $0.sets.contains(where: \.completed) }
+    // Use the rolling forecast window, including days beyond Sunday.
+    func highlights(from start: Date, workouts: [Workout], plans: [Plan], activities: [Activity],
+                    suggestions: [Suggestion], routes: [String: Plan]) -> [SpotlightDay] {
+        let calendar = Calendar(identifier: .gregorian)
+        let lifts = Dictionary(grouping: workouts, by: \.date)
+        let imports = Dictionary(grouping: activities, by: \.localDay)
+        let scheduled = Dictionary(grouping: plans, by: \.date)
+        return (0..<7).compactMap { offset -> SpotlightDay? in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
+            var item = SpotlightDay(date: date)
+            let key = item.id
+            let sessions = lifts[key] ?? []
+            let synced = imports[key] ?? []
+            let saved = scheduled[key] ?? []
+            item.workouts = sessions.filter {
+                if offset == 0 { return canResume($0) }
+                return !isFinished($0) && !$0.sets.isEmpty && !$0.sets.contains(where: \.completed)
+            }
+            if let index = item.workouts.firstIndex(where: { $0.id == activeID }) {
+                let active = item.workouts.remove(at: index)
+                item.workouts.insert(active, at: 0)
+            }
+            // Only suppress a specific linked plan. Another lift on the same
+            // day is not evidence that this plan has been completed.
+            item.plans = saved.filter { plan in
+                plan.status == "planned" && !sessions.contains { $0.sourcePlanId == plan.id }
+            }
+            item.completed = sessions.contains { isFinished($0) || $0.sets.contains(where: \.completed) }
+                || synced.contains { $0.strength || $0.running }
+                || saved.contains { $0.status == "completed" }
+            if !item.completed && !saved.contains(where: { $0.status == "skipped" }) {
+                item.suggestion = suggestions.first { $0.date == key }
+                item.run = routes[key]
+            }
+            return item
         }
     }
+
+
 }
 
 // Namespaces mirror internal/wearable. Keep original IDs on editable records.
@@ -412,6 +459,10 @@ extension Activity {
         case 2: return "WHOOP"
         default: return "Unknown"
         }
+    }
+
+    var syncLabel: String {
+        sourceName == "Unknown" ? "Synced activity" : "Synced from " + sourceName
     }
 
     func represents(_ link: Int64?) -> Bool {

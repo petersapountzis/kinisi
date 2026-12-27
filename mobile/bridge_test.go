@@ -129,3 +129,38 @@ func TestRetiredProviderKeepsImportedHistory(t *testing.T) {
 		t.Fatalf("lost imported history: %v %v", rows, err)
 	}
 }
+
+func TestLocalRunExclusions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kinisi.db")
+	e, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := garmin.Activity{ID: 55, Name: "Run", Type: garmin.ActivityType{Key: "running"}, StartLocal: "2026-12-26 09:00:00", StartGMT: "2026-12-26 00:00:00"}
+	b := a
+	b.ID = 56
+	rows := []garmin.Activity{a, b}
+	ctx := context.Background()
+	if err = e.db.ImportActivities(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	e.Close()
+	data, _ := json.Marshal(map[int64]string{55: a.StartGMT, 56: "2026-12-26 00:00:01"})
+	if err = os.WriteFile(path+".excluded-runs.json", data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	e, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	for range 2 {
+		got, err := e.db.Activities(ctx, "2026-12-26", "2026-12-26")
+		if err != nil || len(got) != 1 || got[0].ID != 56 {
+			t.Fatal(got, err)
+		}
+		if err = e.db.ImportActivities(ctx, rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -375,12 +375,8 @@ struct WorkoutEditor: View {
                             .padding(.vertical, 3)
                             .id(id)
                     }
-                    Button { picker = ExerciseSelection() } label: {
-                        Label("Add exercise", systemImage: "plus.circle.fill")
-                            .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
-                            .background(Color.iris.opacity(0.12), in: RoundedRectangle(cornerRadius: 15))
-                    }
-                    .disabled(draft.total >= 100)
+                    AddExerciseButton { picker = ExerciseSelection() }
+                        .disabled(draft.total >= 100)
                     Text(draft.total >= 100 ? "100-set limit reached." : "For bodyweight movements enter 0. Targets can stay blank until you train.")
                         .font(.footnote).foregroundStyle(Color.muted)
                     if saved {
@@ -789,6 +785,25 @@ private struct CountdownSheet: View {
             Button { timer.stop(at: .now) } label: { Text("Stop").frame(minWidth: 80, minHeight: 44) }
         }
         .buttonStyle(.bordered)
+    }
+}
+
+private struct AddExerciseButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "plus.circle.fill")
+                Text("Add exercise")
+            }
+            .font(.headline)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(Color.iris.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .tint(Color.iris)
     }
 }
 
@@ -1371,10 +1386,13 @@ struct PlanEditor: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }.onMove { draft.moves.move(fromOffsets: $0, toOffset: $1) }
-            Button("Add exercise", systemImage: "plus.circle.fill") { picker = ExerciseSelection() }
+            AddExerciseButton { picker = ExerciseSelection() }
                 .disabled(draft.total >= 100)
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 0, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         } header: {
-            Text("Exercises · \(draft.total) sets")
+            Text("Exercises · \(draft.total) \(draft.total == 1 ? "set" : "sets")")
         } footer: {
             Text("Leave targets blank to fill them in during the workout.")
         }

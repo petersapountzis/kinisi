@@ -126,3 +126,28 @@ func TestPlannerPersonalKey(t *testing.T) {
 		}
 	}
 }
+
+func TestCoachUsesLocalProgression(t *testing.T) {
+	reps, load, failure := 8, 135.0, 0
+	row := workoutTarget{Exercise: "Bench", Reps: &reps, Weight: &load, Unit: "lb"}
+	targets := func() []loadTarget {
+		return nextSets([]sessionContext{{Date: "2026-12-20", Sets: []workoutTarget{row, row}}})["bench"]
+	}
+	if got := targets(); len(got) != 2 || got[0] != (loadTarget{6, 145, "lb"}) {
+		t.Fatal(got)
+	}
+	row.RIR = &failure
+	if got := targets(); len(got) != 2 || got[0].Weight != 135 {
+		t.Fatal(got)
+	}
+	row.RIR = nil
+	row.Hold = true
+	if got := targets(); len(got) != 0 {
+		t.Fatal(got)
+	}
+	row.Hold = false
+	row.Unit = "kg"
+	if got := targets(); len(got) != 2 || got[0].Weight != 135 || got[0].Unit != "kg" {
+		t.Fatal(got)
+	}
+}

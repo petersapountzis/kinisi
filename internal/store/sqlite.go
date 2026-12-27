@@ -16,7 +16,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db           *sql.DB
+	excludedRuns map[int64]string
+}
 
 func Open(path string) (*Store, error) {
 	conn, err := sql.Open("sqlite", path)
@@ -31,11 +34,11 @@ func Open(path string) (*Store, error) {
 		conn.Close()
 		return nil, fmt.Errorf("initialize database: %w", err)
 	}
-	if err = (&Store{conn}).reconcileOnOpen(context.Background()); err != nil {
+	if err = (&Store{db: conn}).reconcileOnOpen(context.Background()); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("link strength activities: %w", err)
 	}
-	return &Store{conn}, nil
+	return &Store{db: conn}, nil
 }
 func (s *Store) Close() error { return s.db.Close() }
 func (s *Store) Save(ctx context.Context, w *training.Workout) error {

@@ -4,6 +4,7 @@ package mobile
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -42,6 +43,20 @@ func Open(path string) (*Engine, error) {
 	db, err := store.Open(uri)
 	if err != nil {
 		return nil, err
+	}
+	// Keep per-device exclusions outside source control and database exports.
+	data, readErr := os.ReadFile(path + ".excluded-runs.json")
+	if readErr == nil {
+		var runs map[int64]string
+		if err = json.Unmarshal(data, &runs); err == nil {
+			err = db.ExcludeRuns(context.Background(), runs)
+		}
+	} else if !errors.Is(readErr, os.ErrNotExist) {
+		err = readErr
+	}
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("apply run exclusions: %w", err)
 	}
 	return &Engine{db: db, api: web.Handler(db), path: uri}, nil
 }

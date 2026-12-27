@@ -14,6 +14,7 @@ struct PlannerInput: Encodable {
         let weight: Double?
         let unit: String
         let rir: Int?
+        var hold: Bool?
 
         init(_ set: LiftSet) {
             exercise = set.exercise
@@ -59,7 +60,14 @@ struct PlannerInput: Encodable {
         var linked = Set<Int64>()
         var recent = [Session]()
         for workout in workouts where (start...day).contains(workout.date) {
-            let sets = workout.sets.filter(\.completed).map(Target.init)
+            // Preserve progression safeguards without sharing workout titles or unfinished sets.
+            let manual = ["rehab", "therapy", "physio"].contains { workout.title.localizedCaseInsensitiveContains($0) }
+            let unfinished = Set(workout.sets.filter { !$0.completed }.map { $0.exercise.lowercased() })
+            let sets = workout.sets.filter(\.completed).map { row in
+                var target = Target(row)
+                if manual || unfinished.contains(row.exercise.lowercased()) { target.hold = true }
+                return target
+            }
             guard !sets.isEmpty else { continue }
             if let id = workout.garminActivityId { linked.insert(id) }
             recent.append(Session(date: workout.date, kind: "strength", sets: sets))
@@ -306,11 +314,20 @@ private struct CoachView: View {
                         }
                         if let pending {
                             question(pending)
-                            ProgressView("Planning…")
                         }
                         if !problem.isEmpty { Text(problem).foregroundStyle(.red).font(.callout) }
                         Color.clear.frame(height: 1).id("end")
                     }.padding().frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .overlay(alignment: .center) {
+                    if pending != nil {
+                        ProgressView("Planning…")
+                            .font(.subheadline.weight(.medium))
+                            .tint(Color.iris)
+                            .padding(22)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                            .allowsHitTesting(false)
+                    }
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: history?.activeID, initial: true) {
@@ -338,7 +355,7 @@ private struct CoachView: View {
         .alert("What goes to OpenAI?", isPresented: $details) {
             Button("OK") {}
         } message: {
-            Text("Each send includes your message, up to three previous exchanges and draft summaries, weekly goals, four weeks of completed sets and activity summaries, and the next seven days of plan titles and targets. Both periods include today. Your log notes, heart rate and routes stay private.")
+            Text("Each send includes your message, up to three previous exchanges and draft summaries, weekly goals, four weeks of completed sets, suggested lift targets and activity summaries, and the next seven days of plan titles and targets. Both periods include today. Your log notes, heart rate and routes stay private.")
         }
         .sheet(isPresented: $setup) {
             NavigationStack {
@@ -385,6 +402,15 @@ private struct CoachView: View {
                             }
                         }
                     }
+                }
+            }
+            .overlay {
+                if history == nil {
+                    ContentUnavailableView("History unavailable", systemImage: "exclamationmark.triangle",
+                                           description: Text("Reopen Coach to try again."))
+                } else if history?.chats.isEmpty == true {
+                    ContentUnavailableView("No chats yet", systemImage: "clock.arrow.circlepath",
+                                           description: Text("After Coach replies, your five most recent chats appear here on this iPhone."))
                 }
             }
             .navigationTitle("Coach history")
@@ -441,12 +467,10 @@ private struct CoachView: View {
                     Label("OpenAI · Training context", systemImage: "info.circle").font(.caption)
                 }.foregroundStyle(.secondary)
                 Spacer()
-                if history?.chats.isEmpty == false {
-                    Button("Coach history", systemImage: "clock.arrow.circlepath") {
-                        editing = false
-                        showingHistory = true
-                    }.labelStyle(.iconOnly).disabled(pending != nil)
-                }
+                Button("History", systemImage: "clock.arrow.circlepath") {
+                    editing = false
+                    showingHistory = true
+                }.font(.caption.weight(.medium)).disabled(pending != nil)
                 if !messages.isEmpty {
                     Button("New chat", systemImage: "square.and.pencil") {
                         switchChat(nil)
