@@ -37,7 +37,7 @@ func (s *Store) ImportActivities(ctx context.Context, activities []garmin.Activi
 	}
 	defer tx.Rollback()
 	q := queries.New(tx)
-	if err = importActivities(ctx, q, activities); err != nil {
+	if err = s.importActivities(ctx, q, activities); err != nil {
 		return err
 	}
 	if err = reconcileStrength(ctx, q); err != nil {
@@ -45,13 +45,16 @@ func (s *Store) ImportActivities(ctx context.Context, activities []garmin.Activi
 	}
 	return tx.Commit()
 }
-func importActivities(ctx context.Context, q *queries.Queries, activities []garmin.Activity) error {
+func (s *Store) importActivities(ctx context.Context, q *queries.Queries, activities []garmin.Activity) error {
 	for _, a := range activities {
 		if a.ID <= 0 || len(a.StartLocal) < 10 {
 			return errors.New("Garmin activity is missing an ID or local start date")
 		}
 		if _, err := time.Parse("2006-01-02", a.StartLocal[:10]); err != nil {
 			return errors.New("Garmin activity has an invalid local start date")
+		}
+		if start, excluded := s.excludedRuns[a.ID]; excluded && a.Type.Key == "running" && a.StartGMT == start {
+			continue
 		}
 		err := q.UpsertGarminActivity(ctx, queries.UpsertGarminActivityParams{ID: a.ID, Name: a.Name, ActivityType: a.Type.Key, StartedLocal: a.StartLocal, StartedGmt: a.StartGMT, DistanceM: nullable(a.Distance), DurationS: nullable(a.Duration), AverageHr: nullable(a.AverageHR), MaxHr: nullable(a.MaxHR), ElevationGainM: nullable(a.ElevationGain)})
 		if err != nil {
@@ -90,7 +93,7 @@ func (s *Store) SaveGarminSync(ctx context.Context, activities []garmin.Activity
 	}
 	defer tx.Rollback()
 	q := queries.New(tx)
-	if err = importActivities(ctx, q, activities); err != nil {
+	if err = s.importActivities(ctx, q, activities); err != nil {
 		return err
 	}
 	if err = reconcileStrength(ctx, q); err != nil {
@@ -137,5 +140,33 @@ func (s *Store) SetActivityNotes(ctx context.Context, id int64, notes string) er
 	if n == 0 {
 		return sql.ErrNoRows
 	}
+	return nil
+}
+
+// ExcludeRuns applies a device-local list before exposing the store to readers.
+// Match both ID and UTC start, and refuse to remove a linked activity.
+func (s *Store) ExcludeRuns(ctx context.Context, runs map[int64]string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for id, start := range runs {
+		if id <= 0 || id >= 1<<51 {
+			return errors.New("invalid excluded Garmin ID")
+		}
+		if _, err := time.Parse(time.DateTime, start); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM garmin_activities
+   WHERE id=? AND started_gmt=? AND activity_type='running'
+   AND NOT EXISTS (SELECT 1 FROM workouts WHERE garmin_activity_id=garmin_activities.id)`, id, start); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.excludedRuns = runs
 	return nil
 }
