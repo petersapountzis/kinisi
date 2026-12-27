@@ -461,7 +461,11 @@ private struct SessionSpotlight: View {
                         Text(day.date, format: .dateTime.weekday(.abbreviated))
                             .font(.caption2.weight(.medium))
                         Text(day.date, format: .dateTime.day()).font(.subheadline.bold())
-                        Circle().frame(width: 4, height: 4).opacity(day.hasSession ? 1 : 0)
+                        HStack(spacing: 3) {
+                            ForEach(0..<min(3, day.titles.count), id: \.self) { _ in
+                                Circle().frame(width: 4, height: 4)
+                            }
+                        }.frame(height: 4)
                     }
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -470,7 +474,7 @@ private struct SessionSpotlight: View {
                     .contentShape(Rectangle())
                 }
                 .accessibilityLabel(dayLabel(day.id))
-                .accessibilityValue(day.workout?.title ?? day.plan?.title ?? day.suggestion?.title ?? day.run?.title ?? (day.completed ? "Completed" : "Open day"))
+                .accessibilityValue(day.hasSession ? day.titles.joined(separator: ", ") : (day.completed ? "Completed" : "Open day"))
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }
@@ -490,8 +494,40 @@ private struct SessionSpotlight: View {
         }.foregroundStyle(Color.ink)
     }
 
+    private func sessionRow(_ title: String, icon: String, detail: String, open: @escaping () -> Void) -> some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).foregroundStyle(Color.iris).frame(width: 24)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline).foregroundStyle(Color.ink)
+                    Text(detail).font(.caption).foregroundStyle(Color.muted)
+                }.multilineTextAlignment(.leading)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.muted)
+            }.padding(.vertical, 9).contentShape(Rectangle())
+        }
+    }
+
     @ViewBuilder private func content(_ day: SpotlightDay) -> some View {
-        if let workout = day.workout {
+        if day.titles.count > 1 && (!day.workouts.isEmpty || !day.plans.isEmpty) {
+            Text("\(dayLabel(day.id)) · \(day.titles.count) workouts")
+                .font(.caption.bold()).foregroundStyle(Color.iris)
+            VStack(spacing: 0) {
+                ForEach(day.workouts) { workout in
+                    let resume = workout.date == Day.key() && store.sessions.activeID == workout.id
+                    sessionRow(workout.title, icon: resume ? "play.fill" : "dumbbell.fill",
+                               detail: resume ? "Resume workout" : "\(workout.sets.count) sets") {
+                        store.present(.workout(workout))
+                    }
+                }
+                ForEach(day.plans) { plan in
+                    sessionRow(plan.title, icon: plan.kind == "run" ? "figure.run" : "calendar",
+                               detail: plan.sets.isEmpty ? "Review plan" : "\(plan.sets.count) sets") {
+                        store.present(.plan(plan))
+                    }
+                }
+            }
+        } else if let workout = day.workouts.first {
             if workout.date == Day.key() { active(workout) }
             else {
                 Button { store.present(.workout(workout)) } label: {
@@ -499,10 +535,11 @@ private struct SessionSpotlight: View {
                             detail: "\(workout.sets.count) sets · Review workout")
                 }.foregroundStyle(Color.ink)
             }
-        } else if let plan = day.plan { planned(plan, suggested: false) }
-        else if let draft = day.suggestion { suggested(draft) }
-        else if let run = day.run { planned(run, suggested: true) }
-        else {
+        } else if let plan = day.plans.first { planned(plan, suggested: false) }
+        else if day.hasSession {
+            if let draft = day.suggestion { suggested(draft) }
+            if let run = day.run { planned(run, suggested: true) }
+        } else {
             heading(dayLabel(day.id), title: day.completed ? "Training complete" : "Open day",
                     detail: day.completed ? "No more sessions planned" : "No workout scheduled")
             if !day.completed {
@@ -849,9 +886,9 @@ struct Dashboard: View {
                 }
                 ForEach(day.activities.filter { !$0.linked(to: linked) }) { activity in
                     let run = activity.running ? week.runEstimate(for: activity)?.label : nil
-                    let detail = [run, activity.detail, activity.syncLabel].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                    let detail = [run, activity.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                     session(activity.activityName, detail: detail,
-                            color: activity.running ? .gold : activity.strength ? .iris : .muted) {
+                            color: activity.running ? .gold : activity.strength ? .iris : .muted, synced: activity) {
                         store.present(.activity(activity))
                     }
                 }

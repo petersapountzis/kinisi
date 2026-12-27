@@ -396,12 +396,16 @@ enum ScheduledSession: Codable, Equatable {
 struct SpotlightDay: Identifiable {
     let date: Date
     var id: String { Day.key(date) }
-    var workout: Workout?
-    var plan: Plan?
+    var workouts: [Workout] = []
+    var plans: [Plan] = []
     var suggestion: Suggestion?
     var run: Plan?
     var completed = false
-    var hasSession: Bool { workout != nil || plan != nil || suggestion != nil || run != nil }
+    var titles: [String] {
+        let saved = workouts.map(\.title) + plans.map(\.title)
+        return saved.isEmpty ? [suggestion?.title, run?.title].compactMap { $0 } : saved
+    }
+    var hasSession: Bool { !titles.isEmpty }
 }
 
 extension WorkoutSessions {
@@ -419,13 +423,19 @@ extension WorkoutSessions {
             let sessions = lifts[key] ?? []
             let synced = imports[key] ?? []
             let saved = scheduled[key] ?? []
-            item.workout = offset == 0 ? spotlight(today: sessions) : sessions.first {
-                !isFinished($0) && !$0.sets.isEmpty && !$0.sets.contains(where: \.completed)
+            item.workouts = sessions.filter {
+                if offset == 0 { return canResume($0) }
+                return !isFinished($0) && !$0.sets.isEmpty && !$0.sets.contains(where: \.completed)
             }
-            let outstanding = saved.filter { plan in
-                !sessions.contains { $0.sourcePlanId == plan.id }
+            if let index = item.workouts.firstIndex(where: { $0.id == activeID }) {
+                let active = item.workouts.remove(at: index)
+                item.workouts.insert(active, at: 0)
             }
-            item.plan = pendingPlan(outstanding, workouts: sessions, activities: synced)
+            // Only suppress a specific linked plan. Another lift on the same
+            // day is not evidence that this plan has been completed.
+            item.plans = saved.filter { plan in
+                plan.status == "planned" && !sessions.contains { $0.sourcePlanId == plan.id }
+            }
             item.completed = sessions.contains { isFinished($0) || $0.sets.contains(where: \.completed) }
                 || synced.contains { $0.strength || $0.running }
                 || saved.contains { $0.status == "completed" }
@@ -437,13 +447,7 @@ extension WorkoutSessions {
         }
     }
 
-    func pendingPlan(_ plans: [Plan], workouts: [Workout], activities: [Activity]) -> Plan? {
-        plans.first { plan in
-            guard plan.status == "planned" else { return false }
-            if plan.kind == "run" { return !activities.contains(where: \.running) }
-            return !activities.contains(where: \.strength) && !workouts.contains { !isFinished($0) && $0.sets.contains(where: \.completed) }
-        }
-    }
+
 }
 
 // Namespaces mirror internal/wearable. Keep original IDs on editable records.
