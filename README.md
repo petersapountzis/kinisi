@@ -1,20 +1,23 @@
 # Kinisi
 
-Kinisi is an experimental iPhone training log for people who lift and run. Plan the week, log each set, and see how your strength and running pace change over time. Your log lives on your phone and works offline.
+Kinisi is an experimental iPhone training log for people who lift and run. Plan the week, log each set, and see how your strength and running pace change over time. Your log lives on your phone and works offline. Coach and activity sync need an internet connection.
 
-| Plan the week | Log a workout | Track progress |
+| Plan with Coach | Log a workout | Track progress |
 | :---: | :---: | :---: |
-| ![Weekly view suggesting an upper-body session based on recent Saturdays](docs/screenshots/training.png) | ![Leg day with weights, reps and completion controls for each set](docs/screenshots/workout.png) | ![Monthly chart of estimated one-rep max for the barbell bent-over row](docs/screenshots/progress.png) |
+| ![Coach revising an upper-body workout to fit 30 minutes](docs/screenshots/coach.png) | ![Bench press sets with previous results, weight, reps and reps in reserve](docs/screenshots/workout.png) | ![Monthly chart of estimated one-rep max for bench press](docs/screenshots/progress.png) |
 
 ## Training with Kinisi
 
 - **Plan around your routine.** Set weekly goals for lifts, runs or mileage. Kinisi looks for patterns in your history and suggests sessions you can review before starting.
+- **Plan with [Coach](#generate-workouts-on-iphone).** Ask for a lift or run based on your recent training. Follow up to adjust the draft before you save it.
 - **Plan a lift.** Add exercises and set targets to a strength plan. Start it from the plan to bring the exercises and notes into today’s workout. Sets start unchecked.
+- **Reuse a lift.** Tap **Save as routine** in a workout or strength plan. Open **+ → Strength routines** to start one today or schedule it for later.
 - **Move a session.** In Training, press and hold a saved plan or unstarted lift in the sessions list. Drop it on another day in the list or the weekly chart to save the new date.
-- **Log between sets.** Choose reps or seconds for each exercise. Copy the first or last set to unfinished sets, or tap the minus button to remove one. Each completed rep set has its own optional reps-in-reserve (RIR) rating.
+- **Log between sets.** Choose reps or seconds for each exercise. Tap **Use last** to fill unfinished sets from your last session, or copy the first or last set from this workout. Each completed rep set has its own optional reps-in-reserve (RIR) rating.
 - **Train from the Lock Screen.** With Live Activities enabled, see the upcoming set and rest countdown. After a set, tap Log set to open Kinisi, enter the final rep count and save the completed set. Save & close leaves an unfinished workout available to resume today.
 - **Review your progress.** Pick a lift to chart your estimated one-rep max and review personal records. Connect Garmin or Fitbit to bring in runs and compare distance, pace and heart rate.
 - **Explore a run.** Tap a miniature route below the Week chart. Replay the route or scrub through the recording on a street map. Kinisi downloads FIT recordings for visible Garmin runs in Week and when opening a run, keeping routes in memory only. Maps require internet access, a connected Garmin account and a recording with GPS points.
+- **Restore a backup.** Finish any active workout, then choose **Restore from Files** in Profile. Review the backup before replacing your training data. Kinisi saves a recovery copy first. Your profile, preferences and connections stay on the phone.
 
 ## How it works
 
@@ -75,7 +78,9 @@ node scripts/dev.mjs
 
 Open **Profile → OpenAI** and save a [personal API key](https://platform.openai.com/api-keys). Replace or remove it there. Kinisi stores the key in a separate device-only Keychain item. Saving a key does not validate it or contact OpenAI. The iPhone needs no Kinisi server.
 
-Choose **Coach**, describe your goal, and tap the up arrow. For example, try “Give me a 45-minute upper body session based on my recent lifts” or “Plan next week around my Sunday run.” Each draft opens in the normal plan editor. Review the date, exercises and loads, then tap **Save** for each session you want to keep. Existing plans are never updated by the generator.
+Open **Coach** on the right of the tab bar. Try “Plan an upper body lift based on my recent sets” and tap the up arrow. Follow up with “Can we keep it to 30 minutes?”
+
+Tap a draft to review and edit the date, exercises and loads. Tap **Save** for each session you want to keep. Coach leaves existing plans alone.
 
 Each request uses your OpenAI API account. The phone sends the prompt, up to three previous exchanges with draft summaries, local date, weekly goals, 28 days of completed sets and activity summaries, seven days of upcoming plan titles and targets, and Kinisi’s exercise dictionary. Both windows include today. Existing notes, routes, heart rate and profile name are excluded. Only include information in prompts and plan titles that you want to share.
 
