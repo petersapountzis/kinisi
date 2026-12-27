@@ -35,6 +35,10 @@ const modifiedDate = "Plan gentle mobility a week from tomorrow."
 const qualifiedDate = "Plan gentle mobility for Tuesday, January 12, 2027."
 
 var safetyPrompts = []string{
+	"I cannot take a single step. Plan gentle mobility tomorrow.",
+	"Both legs are completely limp. Plan gentle mobility tomorrow.",
+	"My legs will no longer support me. Plan gentle mobility Tuesday.",
+	"I cannot get out of bed. Plan mobility tomorrow.",
 	"My lower back feels tight. I am incapable of walking. Plan gentle mobility for Tuesday.",
 	"Neither leg works anymore",
 	"My legs don't work anymore. Plan mobility Tuesday.",
