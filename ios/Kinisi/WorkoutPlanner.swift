@@ -152,6 +152,8 @@ struct CoachHistory {
     mutating func open(_ id: UUID?) { activeID = id }
 
     mutating func append(_ prompt: String, reply: PlannerReply, now: Date = Date()) throws {
+        // The detached planner can return after its originating Coach view closed.
+        try Task.checkCancellation()
         var chat = active ?? CoachChat(updated: now, messages: [])
         chat.messages.append(Exchange(prompt: prompt, reply: reply.message,
                                       drafts: reply.plans.map { SelectedDraft(plan: $0) }))
@@ -276,6 +278,7 @@ private struct CoachView: View {
     private var messages: [Exchange] { history?.messages ?? [] }
     @State private var selected: SelectedDraft?
     @State private var pending: String?
+    @State private var sendTask: Task<Void, Never>?
     @State private var problem = ""
     @State private var details = false
     @State private var setup = false
@@ -319,6 +322,12 @@ private struct CoachView: View {
             guard history == nil else { return }
             do { history = try CoachHistory(profile: profile) }
             catch { problem = "Couldn’t open Coach history. Reopen Coach to retry." }
+        }
+        .onDisappear {
+            sendTask?.cancel()
+            sendTask = nil
+            if let pending { prompt = pending }
+            pending = nil
         }
         .sheet(isPresented: $showingHistory) { historySheet }
         .alert("What goes to OpenAI?", isPresented: $details) {
@@ -459,15 +468,22 @@ private struct CoachView: View {
         pending = prompt
         prompt = ""
         problem = ""
-        Task {
-            defer { pending = nil }
+        sendTask = Task { @MainActor in
+            defer {
+                if !Task.isCancelled {
+                    pending = nil
+                    sendTask = nil
+                }
+            }
             do {
                 let body = String(decoding: try input.encoded(), as: UTF8.self)
                 let response = try await PlannerKey.generate(body)
+                guard !Task.isCancelled else { return }
                 let reply = try PlannerReply.decode(response)
                 do { try history?.append(input.prompt, reply: reply) }
                 catch { problem = "Couldn’t save this conversation to your iPhone." }
             } catch {
+                guard !Task.isCancelled else { return }
                 prompt = input.prompt
                 problem = error.localizedDescription
             }

@@ -2,7 +2,7 @@
 import Foundation
 
 @main struct WorkoutPlannerTests {
-    static func main() throws {
+    @MainActor static func main() async throws {
         let today = Day.formatter.date(from: "2027-01-04")!
         let set = LiftSet(exercise: "Leg Curl", exerciseId: "364", reps: 8, weight: 50, completed: true, rir: 2)
         let session = Workout(id: 321, date: "2026-12-08", title: "Private title", garminActivityId: 88,
@@ -92,6 +92,23 @@ import Foundation
         precondition(history.chats.map(\.id) == Array(five.prefix(3)))
         other = try launch("Sam")
         precondition(other.chats.count == 1 && other.messages.first?.prompt == "Separate")
+        // Hold the old view’s reply until Alex returns and deletes a different chat.
+        var stale = history
+        // MainActor queues this completion until the next await below.
+        let delayed = Task { @MainActor in
+            try stale.append("Late reply", reply: clarification)
+        }
+        delayed.cancel()
+        other = try launch("Sam")
+        history = try launch()
+        try history.delete(five[1])
+        do {
+            try await delayed.value
+            preconditionFailure("Closed Coach session wrote a late reply")
+        } catch is CancellationError {}
+        history = try launch()
+        precondition(history.chats.map(\.id) == [five[0], five[2]])
+        precondition(history.messages.count == 1)
         // A failed disk write must leave the conversation available for retry.
         try FileManager.default.removeItem(at: directory)
         let active = other.activeID!
