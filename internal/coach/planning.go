@@ -75,7 +75,7 @@ var conflictingSession = regexp.MustCompile(`(?i)\b(upper|push|pull|cardio|run|r
 
 // Only attach private session data for a direct request. A conflicting
 // instruction anywhere outside a quoted title vetoes the edit.
-var directive = regexp.MustCompile(`(?i)(^|[.!?,;])\s*((today|tomorrow)\s+)?((can|could|would) you\s+)?(please\s+)?$`)
+var directive = regexp.MustCompile(`(?i)^\s*((today|tomorrow)\s+)?((can|could|would) you\s+)?(please\s+)?$`)
 
 // Only date and session qualifiers may follow the edit. Unknown follow-up
 // instructions need clarification before Select can disclose a session.
@@ -91,7 +91,7 @@ func (r Request) Reduction() bool {
 	}
 	suffix := days.ReplaceAllString(prompt[match[1]:], " ")
 	suffix = lowerSession.ReplaceAllString(suffix, " ")
-	return editSuffix.MatchString(suffix) && directive.MatchString(prompt[:match[0]]) &&
+	return editSuffix.MatchString(suffix) && directive.MatchString(stripContext(prompt[:match[0]])) &&
 		hamstringWork.MatchString(prompt[match[0]:match[1]]) && !veto.MatchString(prompt) && !conflict.MatchString(prompt) &&
 		!conflictingSession.MatchString(lowerSession.ReplaceAllString(prompt, " "))
 }
@@ -100,24 +100,48 @@ var symptoms = regexp.MustCompile(`(?i)\b(tight\w*|rehab\w*|pain\w*|injur\w*|sor
 var comfortable = regexp.MustCompile(`(?i)\b(mild|comfortable|pain.free)\b`)
 var discomfort = regexp.MustCompile(`(?i)\b(uncomfortable|discomfort|hurts?|painful|(not|never|no longer|(is|are|was|were|do|does|did|ca)n['’]?t)(\s+\w+){0,3}\s+(comfortable|mild|pain[ -]free))\b`)
 
-const inability = `(cannot|can\s+not|can['’]?t|unable\s+to|can\s+no\s+longer)\s+`
-const limb = `((my|the|either|both|left|right|upper|lower|of)\s+)*(limbs?|legs?|arms?|hands?|feet|foot|fingers?|toes?)`
+// Recognize function and loss independently of word order and modifiers.
+// Unrecognized context must also pass the full request grammar below.
+var physicalFunction = regexp.MustCompile(`(?i)\b(walk\w*|stand\w*|mov\w*|use|control|function\w*|feel\w*|sensation|strength|limbs?|legs?|arms?|hands?|feet|foot|fingers?|toes?|balance|weight)\b`)
+var loss = regexp.MustCompile(`(?i)\b(lost|loss|losing|gone|unable|cannot|can\s+not|can['’]?t|won['’]?t|couldn['’]?t|no|zero|stopped|failed|gave out|giving out|give out|buckl\w*|unresponsive|sudden\w*|difficulty|struggl\w*|impossible)\b`)
 
-const lostAbility = `(lost|loss\s+of)\s+((my|the)\s+)?ability\s+to\s+`
-
-var limbFunctionLoss = regexp.MustCompile(`(?i)\b(lost|loss\s+of|no)\s+((all|the)\s+)?(control\s+(of|over)|use\s+of)\s+` + limb + `\b`)
-var movementLoss = regexp.MustCompile(`(?i)\b(` + inability + `|` + lostAbility + `)(walk|move\s+` + limb + `)\b`)
-var sensationLoss = regexp.MustCompile(`(?i)\b(` + inability + `feel|(loss\s+of|lost|no|zero)\s+((almost|nearly|all|any|most|some|of|my|the|normal)\s+)*(sensation|feeling))\b`)
 var concern = regexp.MustCompile(`(?i)\b(paraly[sz]\w*|numb\w*|weak\w*|tingling|bladder|bowel|incontinence|fever|trauma|fall|severe|sharp|radiat\w*|shooting|worsening)\b`)
 
 // Mere mentions of mobility and withdrawn instructions cannot authorize a plan.
-var mobilityRequest = regexp.MustCompile(`(?i)(^|[.!?;])\s*((today|tomorrow)\s*[,]?\s+)?((can|could|would) you\s+)?(please\s+)?((plan|schedule|create|add|suggest|give me|i want|i need)\s+)?((a|some|new|gentle|light|short)\s+)*mobility\b`)
+// Consume only supported background statements. Never discard arbitrary clauses
+// before a request: they may contain a symptom or a change of intent.
+var contextClause = regexp.MustCompile(`(?i)^((my )?(hamstrings?|lower back|back|legs?) (are|is|feels?|feel) (mildly )?(sore|tight)|mild (tightness|soreness) only|plan a rehab session for)\s*[.!;,]\s*`)
+
+func stripContext(prompt string) string {
+	prompt = strings.Join(strings.Fields(prompt), " ")
+	for {
+		end := contextClause.FindStringIndex(prompt)
+		if end == nil {
+			return prompt
+		}
+		prompt = prompt[end[1]:]
+	}
+}
+
+var mobilityRequest = regexp.MustCompile(`(?i)^\s*((today|tomorrow)\s*[,]?\s+)?((can|could|would) you\s+)?(please\s+)?((plan|schedule|create|add|suggest|give me|i want|i need)\s+)?((a|some|new|gentle|light|short)\s+)*mobility\b`)
+var mobilityDetails = regexp.MustCompile(`(?i)^\s*(session|workout|routine)?\s*((for|on)\s*)?(the\s*)?[\s.!?,;]*$`)
+var mildQualifier = regexp.MustCompile(`(?i)\b(for (to ease |my )?|to ease )mild ((hamstrings?|lower back|back|leg) )?(soreness|tightness)\b|\bif comfortable\b`)
+
+func requestsMobility(prompt string) bool {
+	prompt = stripContext(days.ReplaceAllString(prompt, " "))
+	match := mobilityRequest.FindStringIndex(prompt)
+	if match == nil {
+		return false
+	}
+	return mobilityDetails.MatchString(mildQualifier.ReplaceAllString(prompt[match[1]:], " "))
+}
+
 var veto = regexp.MustCompile(`(?i)\b(no|not|never|without|avoid|skip|cancel|ignore|scratch|stop|except|instead|cannot|[a-z]+n['’]t|(do|does|did|should|would|could|ca|wo|must|is|are|was|were|has|have|had|need|ai|sha)nt)\b`)
 
 func (r Request) Screen() *Proposal {
 	var p Proposal
 	switch {
-	case concern.MatchString(r.Prompt) || sensationLoss.MatchString(r.Prompt) || movementLoss.MatchString(r.Prompt) || limbFunctionLoss.MatchString(r.Prompt):
+	case concern.MatchString(r.Prompt) || (physicalFunction.MatchString(r.Prompt) && loss.MatchString(r.Prompt)):
 		p = Notice(SafetyStop, "Stop training and seek urgent medical assessment.")
 	case r.Date == "":
 		p = Notice(Clarify, "Specify one day, for example tomorrow or YYYY-MM-DD.")
@@ -125,7 +149,7 @@ func (r Request) Screen() *Proposal {
 		p = Notice(Clarify, "Please request one action for "+r.Date+", either a new mobility session or a reduction in planned hamstring work.")
 	case r.Reduction() && r.Original == nil:
 		p = Notice(Clarify, "Specify one planned lower session by quoting its exact title on "+r.Date+" with at least two sets of a catalog hamstring exercise.")
-	case !r.Reduction() && (veto.MatchString(r.Prompt) || !mobilityRequest.MatchString(quotedTitle.ReplaceAllString(r.Prompt, " "))):
+	case !r.Reduction() && (veto.MatchString(r.Prompt) || !requestsMobility(r.Prompt)):
 		p = Notice(Clarify, "Would you like to plan a new mobility session for "+r.Date+"?")
 	case !r.Reduction() && (discomfort.MatchString(r.Prompt) || symptoms.MatchString(r.Prompt) && !comfortable.MatchString(r.Prompt)):
 		p = Notice(Clarify, "For "+r.Date+", is this mild tightness only? If comfortable, request gentle mobility and describe any other symptoms. This planner cannot provide treatment.")

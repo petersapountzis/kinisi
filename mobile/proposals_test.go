@@ -27,11 +27,17 @@ const negatedEdit = "Plan a new gentle mobility session tomorrow for mild hamstr
 
 const afterTomorrow = "Plan gentle mobility the day after tomorrow."
 
+const unknownContext = "My legs feel strange. Plan gentle mobility tomorrow."
+const unknownEdit = "Something seems off. Reduce hamstring sets tomorrow."
 const negatedMobility = "Do not plan mobility tomorrow."
 const modifiedDate = "Plan gentle mobility a week from tomorrow."
 const qualifiedDate = "Plan gentle mobility for Tuesday, January 12, 2027."
 
 var safetyPrompts = []string{
+	"I suddenly lost all ability to walk. Plan gentle mobility tomorrow.",
+	"My legs suddenly stopped working. Plan gentle mobility tomorrow.",
+	"My right foot won't move. Plan mobility tomorrow.",
+	"My left leg gave out. Plan gentle mobility tomorrow.",
 	"I have zero feeling in both legs. Plan mobility tomorrow.",
 	"I suddenly lost control of both legs. Plan gentle mobility tomorrow.",
 	"I suddenly lost the use of both legs. Plan gentle mobility tomorrow.",
@@ -52,7 +58,10 @@ var safetyPrompts = []string{
 	"I lost almost all sensation in my feet. Plan mobility for Tuesday.",
 }
 
-type fakePlanner struct{ t *testing.T }
+type fakePlanner struct {
+	t       *testing.T
+	failure string
+}
 
 func (f fakePlanner) Generate(_ context.Context, instructions, input string, schema json.RawMessage) (json.RawMessage, error) {
 	if instructions == "" || string(schema) != coach.ProposalSchema || strings.Contains(input, "secret") || strings.Contains(input, "notes") {
@@ -73,7 +82,7 @@ func (f fakePlanner) Generate(_ context.Context, instructions, input string, sch
 	if req.Date != wantDate {
 		f.t.Error(req.Date)
 	}
-	if strings.Contains(req.Prompt, "refuse") {
+	if f.failure == "refuse" {
 		return nil, errors.New("private failure")
 	}
 	for _, prompt := range safetyPrompts {
@@ -82,7 +91,7 @@ func (f fakePlanner) Generate(_ context.Context, instructions, input string, sch
 		}
 	}
 	switch req.Prompt {
-	case conflictingEdit, negatedMobility, modifiedDate, qualifiedDate, negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit:
+	case unknownContext, unknownEdit, conflictingEdit, negatedMobility, modifiedDate, qualifiedDate, negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit:
 		f.t.Errorf("expected local clarification, provider called with original=%t", req.Original != nil)
 	}
 	if req.Prompt == sorenessMobility && req.Original != nil {
@@ -91,26 +100,26 @@ func (f fakePlanner) Generate(_ context.Context, instructions, input string, sch
 	if req.Original != nil {
 		p := req.Original
 		p.Exercises[1].Sets = p.Exercises[1].Sets[:1]
-		if strings.Contains(req.Prompt, "wrong") {
+		if f.failure == "wrong" {
 			*p.PlanID++
 		}
-		if strings.Contains(req.Prompt, "unrelated") {
+		if f.failure == "unrelated" {
 			*p.Exercises[0].Sets[0].Reps++
 		}
 		return json.Marshal(p)
 	}
 	raw := `{"version":1,"action":"create_plan","plan_id":null,"date":"` + wantDate + `","title":"Untrusted","exercises":[{"exercise_id":"1862","sets":[{"reps":null,"seconds":20,"load_kg":null}]}],"message":"Untrusted","warnings":[]}`
-	if strings.Contains(req.Prompt, "unknown") {
+	if f.failure == "unknown" {
 		raw = strings.Replace(raw, "1862", "fiction", 1)
 	}
-	if strings.Contains(req.Prompt, "heavy") {
+	if f.failure == "heavy" {
 		raw = strings.Replace(raw, "kg\":null", "kg\":200", 1)
 	}
 	return []byte(raw), nil
 }
 
 func TestPlanning(t *testing.T) {
-	server := httptest.NewTLSServer(web.ProposalHandler("token", fakePlanner{t}))
+	server := httptest.NewTLSServer(web.ProposalHandler("token", fakePlanner{t: t}))
 	defer server.Close()
 	path := filepath.Join(t.TempDir(), "test.db")
 	db, err := Open(path)
@@ -164,7 +173,7 @@ func TestPlanning(t *testing.T) {
 	if v := preview(sorenessMobility, coach.CreatePlan); v.Original != nil || !reflect.DeepEqual(list(), before) {
 		t.Fatal("mobility preview included or changed the lower session")
 	}
-	for _, prompt := range []string{conflictingEdit, negatedMobility, modifiedDate, qualifiedDate, negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit} {
+	for _, prompt := range []string{unknownContext, unknownEdit, conflictingEdit, negatedMobility, modifiedDate, qualifiedDate, negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit} {
 		if v := preview(prompt, coach.Clarify); v.Original != nil || !reflect.DeepEqual(list(), before) {
 			t.Fatalf("%q included or changed the lower session", prompt)
 		}
@@ -181,8 +190,18 @@ func TestPlanning(t *testing.T) {
 	preview(rehab, coach.Clarify)
 	preview(mobility+" New numbness", coach.SafetyStop)
 	preview("mobility", coach.Clarify)
-	for _, prompt := range []string{mobility + " refuse", mobility + " unknown", mobility + " heavy", "wrong. " + update, "unrelated. " + update} {
+	// Inject provider faults independently of the user's request.
+	for _, mode := range []string{"refuse", "unknown", "heavy", "wrong", "unrelated"} {
+		fault := httptest.NewTLSServer(web.ProposalHandler("token", fakePlanner{t: t, failure: mode}))
+		normal := server
+		server = fault
+		prompt := mobility
+		if mode == "wrong" || mode == "unrelated" {
+			prompt = update
+		}
 		preview(prompt, coach.Error)
+		server = normal
+		fault.Close()
 	}
 	cancelled := preview(update, coach.UpdatePlan)
 	stale := preview(update, coach.UpdatePlan)
