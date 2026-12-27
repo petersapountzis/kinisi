@@ -77,7 +77,7 @@ var directive = regexp.MustCompile(`(?i)(^|[.!?,;])\s*((today|tomorrow)\s+)?((ca
 // instructions need clarification before Select can disclose a session.
 var editSuffix = regexp.MustCompile(`(?i)^([[:space:].!?,;]|['’]s\b|\b(on|for|in|my|the|please)\b)*$`)
 
-var conflict = regexp.MustCompile(`(?i)\b(no|not|never|without|avoid|keep|leave|unchanged|instead|new|create|mobility|cancel|cannot|(do|does|did|should|would|could|ca|wo|must|is|are)n['’]?t)\b`)
+var conflict = regexp.MustCompile(`(?i)\b(keep|leave|unchanged|new|create|mobility)\b`)
 
 func (r Request) Reduction() bool {
 	prompt := quotedTitle.ReplaceAllString(r.Prompt, " ")
@@ -88,7 +88,7 @@ func (r Request) Reduction() bool {
 	suffix := days.ReplaceAllString(prompt[match[1]:], " ")
 	suffix = lowerSession.ReplaceAllString(suffix, " ")
 	return editSuffix.MatchString(suffix) && directive.MatchString(prompt[:match[0]]) &&
-		hamstringWork.MatchString(prompt[match[0]:match[1]]) && !conflict.MatchString(prompt) &&
+		hamstringWork.MatchString(prompt[match[0]:match[1]]) && !veto.MatchString(prompt) && !conflict.MatchString(prompt) &&
 		!conflictingSession.MatchString(lowerSession.ReplaceAllString(prompt, " "))
 }
 
@@ -99,13 +99,13 @@ var discomfort = regexp.MustCompile(`(?i)\b(uncomfortable|discomfort|hurts?|pain
 const inability = `(cannot|can\s+not|can['’]?t|unable\s+to|can\s+no\s+longer)\s+`
 const limb = `((my|the|either|both|left|right|upper|lower|of)\s+)*(limbs?|legs?|arms?|hands?|feet|foot|fingers?|toes?)`
 
-var movementLoss = regexp.MustCompile(`(?i)\b` + inability + `move\s+` + limb + `\b`)
+var movementLoss = regexp.MustCompile(`(?i)\b` + inability + `(walk|move\s+` + limb + `)\b`)
 var sensationLoss = regexp.MustCompile(`(?i)\b(` + inability + `feel|(loss\s+of|lost|no)\s+((almost|nearly|all|any|most|some|of|my|the|normal)\s+)*(sensation|feeling))\b`)
 var concern = regexp.MustCompile(`(?i)\b(paraly[sz]\w*|numb\w*|weak\w*|tingling|bladder|bowel|incontinence|fever|trauma|fall|severe|sharp|radiat\w*|shooting|worsening)\b`)
 
 // Mere mentions of mobility and withdrawn instructions cannot authorize a plan.
 var mobilityRequest = regexp.MustCompile(`(?i)(^|[.!?;])\s*((today|tomorrow)\s*[,]?\s+)?((can|could|would) you\s+)?(please\s+)?((plan|schedule|create|add|suggest|give me|i want|i need)\s+)?((a|some|new|gentle|light|short)\s+)*mobility\b`)
-var veto = regexp.MustCompile(`(?i)\b(no|not|never|without|avoid|skip|cancel|ignore|scratch|stop|except|instead|cannot|[a-z]+n['’]?t)\b`)
+var veto = regexp.MustCompile(`(?i)\b(no|not|never|without|avoid|skip|cancel|ignore|scratch|stop|except|instead|cannot|[a-z]+n['’]t|(do|does|did|should|would|could|ca|wo|must|is|are|was|were|has|have|had|need|ai|sha)nt)\b`)
 
 func (r Request) Screen() *Proposal {
 	var p Proposal

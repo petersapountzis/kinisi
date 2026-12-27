@@ -38,10 +38,12 @@ func TestAmbiguousLowerTitle(t *testing.T) {
 
 func TestScreenSymptoms(t *testing.T) {
 	for prompt, want := range map[string]Action{
-		"Back pain, mobility Tuesday":                Clarify,
-		"Gentle mobility for mild tightness Tuesday": "",
-		"Mobility Tuesday after a fall":              SafetyStop,
-		"New weakness, Tuesday mobility":             SafetyStop,
+		"Back pain, mobility Tuesday":                      Clarify,
+		"Gentle mobility for mild tightness Tuesday":       "",
+		"I want gentle mobility Tuesday":                   "",
+		"Plan gentle mobility tomorrow. I dont want that.": Clarify,
+		"Mobility Tuesday after a fall":                    SafetyStop,
+		"New weakness, Tuesday mobility":                   SafetyStop,
 	} {
 		notice := (Request{Date: "2027-01-05", Prompt: prompt}).Screen()
 		if notice == nil && want != "" || notice != nil && notice.Action != want {
