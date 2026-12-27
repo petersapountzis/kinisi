@@ -84,6 +84,10 @@ var editSuffix = regexp.MustCompile(`(?i)^([[:space:].!?,;]|['’]s\b|\b(on|for|
 var conflict = regexp.MustCompile(`(?i)\b(keep|leave|unchanged|new|create|mobility)\b`)
 
 func (r Request) Reduction() bool {
+	// Resolve at most one explicit title, even if only one of several exists locally.
+	if len(quotedTitle.FindAllStringIndex(r.Prompt, 2)) > 1 {
+		return false
+	}
 	prompt := quotedTitle.ReplaceAllString(r.Prompt, " ")
 	match := reduction.FindStringIndex(prompt)
 	if match == nil {
