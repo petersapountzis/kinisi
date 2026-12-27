@@ -199,5 +199,12 @@ func (e *Engine) Restore(recovery string) error {
 			return err
 		}
 	}
+	// DELETE leaves the live AUTOINCREMENT counter in place. Preserve
+	// IDs reserved by deleted routines in the snapshot as well.
+	if _, err = tx.Exec(`DELETE FROM main.sqlite_sequence WHERE name='routines';
+		INSERT INTO main.sqlite_sequence(name, seq)
+		SELECT name, seq FROM backup.sqlite_sequence WHERE name='routines'`); err != nil {
+		return err
+	}
 	return tx.Commit()
 }

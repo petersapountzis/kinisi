@@ -228,3 +228,42 @@ func TestRestoreWaitsForPendingOperation(t *testing.T) {
 		t.Fatalf("restored: %s %v", body, err)
 	}
 }
+
+func TestRestoreRoutineSequence(t *testing.T) {
+	dir := t.TempDir()
+	live := filepath.Join(dir, "live.db")
+	backup := filepath.Join(dir, "backup.db")
+	e, err := Open(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	conn, err := sql.Open("sqlite", live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	const insert = `INSERT INTO routines(title,notes,targets) VALUES('Legs','','[{"exercise":"Squat","unit":"lb","reps":5,"completed":false}]')`
+	if _, err = conn.Exec(insert + "; DELETE FROM routines"); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.Export(backup); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = conn.Exec(insert); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.StageRestore(backup); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.Restore(filepath.Join(dir, "recovery.db")); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err = conn.QueryRow(insert + " RETURNING id").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if id != 2 {
+		t.Fatalf("next routine ID = %d, want 2 from backup", id)
+	}
+}
