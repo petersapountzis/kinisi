@@ -62,7 +62,6 @@ struct Wordmark: View {
 private struct RootView: View {
     @EnvironmentObject var store: KinisiStore
     @State private var tab = 0
-    @State private var planning = false
     @AppStorage("profileName") private var name = ""
     var body: some View {
         NavigationStack {
@@ -81,6 +80,7 @@ private struct RootView: View {
                     TabView(selection: $tab) {
                         Dashboard().tabItem { Label("Training", systemImage:"calendar") }.tag(0)
                         TrainingProgressView().tabItem { Label("Progress", systemImage:"chart.xyaxis.line") }.tag(1)
+                        WorkoutPlanner().tabItem { Label("Coach", systemImage: "sparkles") }.tag(2)
                     }
                     .sensoryFeedback(.selection, trigger: tab)
                 }
@@ -111,7 +111,7 @@ private struct RootView: View {
                             Button("Resume " + active.title, systemImage: "play.fill") { store.present(.workout(active)) }
                         }
                         Button("Log workout", systemImage:"dumbbell") { store.present(.workout(Workout(date:Day.key(),title:""))) }
-                        Button("Plan with OpenAI", systemImage: "sparkles") { planning = true }
+                        Button("Plan with OpenAI", systemImage: "sparkles") { tab = 2 }
                         Button("Strength routines", systemImage: "list.bullet.rectangle") { store.present(.routines) }
                         Button("Plan session", systemImage:"calendar.badge.plus") { store.present(.plan(Plan(date:Day.key(),title:""))) }
                     } label: {
@@ -119,7 +119,6 @@ private struct RootView: View {
                     }.disabled(!store.ready).accessibilityLabel("Add")
                 }
             }
-            .sheet(isPresented: $planning) { WorkoutPlanner() }
             .sheet(item: $store.sheet) { item in
                 switch item {
                 case .workout(let w):

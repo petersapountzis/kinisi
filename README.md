@@ -75,9 +75,9 @@ node scripts/dev.mjs
 
 Open **Profile → OpenAI** and save a [personal API key](https://platform.openai.com/api-keys). Replace or remove it there. Kinisi stores the key in a separate device-only Keychain item. Saving a key does not validate it or contact OpenAI. The iPhone needs no Kinisi server.
 
-Choose **+ → Plan with OpenAI**, describe your goal, and tap **Send and generate**. For example, try “Give me a 45-minute upper body session based on my recent lifts” or “Plan next week around my Sunday run.” Each draft opens in the normal plan editor. Review the date, exercises and loads, then tap **Save** for each session you want to keep. Existing plans are never updated by the generator.
+Choose **Coach**, describe your goal, and tap the up arrow. For example, try “Give me a 45-minute upper body session based on my recent lifts” or “Plan next week around my Sunday run.” Each draft opens in the normal plan editor. Review the date, exercises and loads, then tap **Save** for each session you want to keep. Existing plans are never updated by the generator.
 
-Each request uses your OpenAI API account. The phone sends the prompt, local date, weekly goals, 28 days of completed sets and activity summaries, seven days of upcoming plan titles and targets, and Kinisi’s exercise dictionary. Both windows include today. Existing notes, routes, heart rate and profile name are excluded. Only include information in prompts and plan titles that you want to share.
+Each request uses your OpenAI API account. The phone sends the prompt, up to three previous exchanges with draft summaries, local date, weekly goals, 28 days of completed sets and activity summaries, seven days of upcoming plan titles and targets, and Kinisi’s exercise dictionary. Both windows include today. Existing notes, routes, heart rate and profile name are excluded. Only include information in prompts and plan titles that you want to share.
 
 The on-device Go bridge calls the Responses API with `gpt-4.1-mini`, strict [structured output](internal/coach/schedule.schema.json) and `store: false`. It validates up to seven new strength or run sessions over the next 28 days. Run instructions use plan notes. A clarification or safety response has no saveable sessions. Review model suggestions before training.
 

@@ -372,6 +372,7 @@ struct WorkoutEditor: View {
                                       },
                                       swap: { picker = ExerciseSelection(replacing: id) },
                                       remove: { prompt = .remove(id) })
+                            .padding(.vertical, 3)
                             .id(id)
                     }
                     Button { picker = ExerciseSelection() } label: {
@@ -848,7 +849,7 @@ private struct ExerciseBlock: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(move.name).font(.headline).foregroundStyle(Color.ink)
                 Spacer(minLength: 0)
@@ -885,7 +886,7 @@ private struct ExerciseBlock: View {
                             .accessibilityHint("Copies previous targets to corresponding unfinished sets")
                     }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 6)
+                .padding(.horizontal, 12).padding(.vertical, 10)
                 .background(Color.paper.opacity(0.72), in: RoundedRectangle(cornerRadius: 13))
             }
             if !hasCompleted {
@@ -898,7 +899,7 @@ private struct ExerciseBlock: View {
                 Text("Enter seconds. Weight is optional.").font(.footnote).foregroundStyle(Color.muted)
             }
             adjustments
-            HStack(spacing: 4) {
+            HStack(spacing: 6) {
                 Text("Set").frame(width: 24)
                 Text(move.timed ? "Sec" : "Reps").frame(maxWidth: .infinity)
                 Text("Weight").frame(maxWidth: .infinity)
@@ -955,8 +956,9 @@ private struct ExerciseBlock: View {
                     }.frame(minHeight: 44)
                 }
             }.font(.subheadline.weight(.medium))
+                .padding(.top, 6).overlay(alignment: .top) { Divider() }
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
+        .padding(.horizontal, 12).padding(.vertical, 10)
         .background(Color.panel, in: RoundedRectangle(cornerRadius: 20))
         .alert(move.timed ? "Check time and weight" : "Enter reps and weight first", isPresented: $needsValues) {
             Button("OK", role: .cancel) {}
@@ -980,7 +982,7 @@ private struct ExerciseBlock: View {
 
     private func rowFields(_ binding: Binding<DraftSet>, index: Int) -> some View {
         let row = binding.wrappedValue
-        return HStack(spacing: 4) {
+        return HStack(spacing: 6) {
             Text("\(index)").font(.subheadline.bold()).frame(width: 24)
             TextField("—", text: binding.reps)
                 .keyboardType(.numberPad).accessibilityLabel(row.timed ? "Set \(index) seconds" : "Set \(index) reps")
@@ -1365,7 +1367,9 @@ struct PlanEditor: View {
                               swap: { picker = ExerciseSelection(replacing: id) },
                               remove: { prompt = .remove(id) })
                     .buttonStyle(.borderless)
-                    .listRowInsets(EdgeInsets())
+                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }.onMove { draft.moves.move(fromOffsets: $0, toOffset: $1) }
             Button("Add exercise", systemImage: "plus.circle.fill") { picker = ExerciseSelection() }
                 .disabled(draft.total >= 100)

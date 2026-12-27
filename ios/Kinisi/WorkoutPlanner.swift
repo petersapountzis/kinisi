@@ -30,6 +30,19 @@ struct PlannerInput: Encodable {
         var sets: [Target] = []
         var meters, seconds: Double?
     }
+    struct Turn: Encodable {
+        let prompt, reply: String
+        let drafts: [Session]
+
+        init(_ request: String, _ response: PlannerReply) {
+            prompt = request
+            reply = response.message
+            drafts = response.plans.map {
+                Session(date: $0.date, kind: $0.kind, title: $0.title, sets: $0.sets.map(Target.init))
+            }
+        }
+    }
+    var conversation: [Turn] = []
     let prompt, today: String
     let weeklyGoals: Goals
     let history, upcoming: [Session]
@@ -156,101 +169,169 @@ struct OpenAISettings: View {
 }
 
 private struct SelectedDraft: Identifiable {
-    let id: Int
+    let id = UUID()
     let plan: Plan
+}
+
+private struct Exchange: Identifiable {
+    let id = UUID()
+    let turn: PlannerInput.Turn
+    let drafts: [SelectedDraft]
 }
 
 struct WorkoutPlanner: View {
     @EnvironmentObject private var store: KinisiStore
-    @Environment(\.dismiss) private var dismiss
-    @State private var configured = PlannerKey.saved
     @AppStorage("weeklyMiles") private var miles = 0.0
     @AppStorage("weeklyRuns") private var runs = 0
     @AppStorage("weeklyLifts") private var lifts = 0
     @State private var prompt = ""
-    @State private var reply: PlannerReply?
+    @State private var messages: [Exchange] = []
     @State private var selected: SelectedDraft?
-    @State private var saved = Set<Int>()
-    @State private var busy = false
+    @State private var saved = Set<UUID>()
+    @State private var pending: String?
     @State private var problem = ""
-
-    private var context: PlannerInput {
-        PlannerInput(prompt: prompt, goals: .init(miles: miles, runs: runs, lifts: lifts),
-                     workouts: store.workouts, activities: store.activities, plans: store.plans)
-    }
+    @State private var details = false
+    @State private var setup = false
+    @FocusState private var editing: Bool
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("What would you like to train?") {
-                    TextField("Give me a 45-minute upper body workout for tomorrow", text: $prompt, axis: .vertical)
-                        .lineLimit(3...8)
-                        .onChange(of: prompt) { reply = nil; problem = "" }
-                }
-                if !configured {
-                    OpenAISettings { configured = $0 }
-                }
-                Section {
-                    let input = context
-                    LabeledContent("Previous 28 days", value: "\(input.history.count) sessions")
-                    LabeledContent("Next 7 days", value: "\(input.upcoming.count) plans")
-                    Button {
-                        busy = true
-                        Task { await generate(input) }
-                    } label: {
-                        if busy { ProgressView("Planning…") }
-                        else { Label("Send and generate", systemImage: "sparkles") }
-                    }
-                    .disabled(!configured || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
-                } footer: {
-                    Text("Sending shares your request, weekly goals, completed sets, activity dates, types, distances and durations, and upcoming plan titles and targets directly with OpenAI. Notes, heart rate and routes stay on your phone.")
-                }
-                if !problem.isEmpty { Text(problem).foregroundStyle(.red) }
-                if let reply {
-                    Section {
-                        Text(reply.message)
-                        ForEach(reply.plans.indices, id: \.self) { index in
-                            let plan = reply.plans[index]
-                            Button {
-                                selected = SelectedDraft(id: index, plan: plan)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(plan.title).font(.headline)
-                                    Text(plan.date + " · " + (saved.contains(index) ? "Saved" : "Review and edit"))
-                                    if !plan.notes.isEmpty { Text(plan.notes).font(.footnote).foregroundStyle(.secondary) }
-                                    if store.plans.contains(where: { $0.date == plan.date && $0.status == "planned" }) && !saved.contains(index) {
-                                        Text("Already scheduled that day").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }.disabled(saved.contains(index))
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        if messages.isEmpty && pending == nil {
+                            suggestions
                         }
-                    } header: { Text(reply.action == "propose" ? "Your draft" : "Planner response") } footer: {
-                        if !reply.plans.isEmpty { Text("Open each draft to edit it. Only Save adds it to your calendar.") }
-                    }
+                        ForEach(messages) { message in
+                            question(message.turn.prompt)
+                            Text(message.turn.reply).textSelection(.enabled)
+                            ForEach(message.drafts) { draft in
+                                draftRow(draft)
+                            }
+                        }
+                        if let pending {
+                            question(pending)
+                            ProgressView("Planning…")
+                        }
+                        if !problem.isEmpty { Text(problem).foregroundStyle(.red).font(.callout) }
+                        Color.clear.frame(height: 1).id("end")
+                    }.padding().frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: pending) {
+                    withAnimation { proxy.scrollTo("end", anchor: .bottom) }
                 }
             }
-            .disabled(busy)
-            .navigationTitle("Plan a workout")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() }.disabled(busy) }
-            .sheet(item: $selected) { draft in
-                PlanEditor(plan: draft.plan, onDraftSaved: { saved.insert(draft.id) })
+            composer
+        }
+        .background(Color.paper)
+        .alert("What goes to OpenAI?", isPresented: $details) {
+            Button("OK") {}
+        } message: {
+            Text("Each send includes your message, up to three previous exchanges and draft summaries, weekly goals, four weeks of completed sets and activity summaries, and the next seven days of plan titles and targets. Both periods include today. Your log notes, heart rate and routes stay private.")
+        }
+        .sheet(isPresented: $setup) {
+            NavigationStack {
+                Form { OpenAISettings { if $0 { setup = false } } }
+                    .navigationTitle("OpenAI")
+                    .toolbar { Button("Done") { setup = false } }
             }
-        }.interactiveDismissDisabled(busy)
+        }
+        .sheet(item: $selected) { draft in
+            PlanEditor(plan: draft.plan, onDraftSaved: { saved.insert(draft.id) })
+        }
     }
 
-    private func generate(_ input: PlannerInput) async {
-        defer { busy = false }
+    private var suggestions: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("What do you want to train?").font(.title2.weight(.semibold))
+            ForEach(["Build today’s workout from my recent lifts", "Plan a 30-minute run", "Fit two strength sessions into my week"], id: \.self) { idea in
+                Button {
+                    prompt = idea
+                    editing = true
+                } label: {
+                    HStack {
+                        Text(idea).multilineTextAlignment(.leading)
+                        Spacer()
+                        Image(systemName: "arrow.up.left").font(.caption)
+                    }
+                }.font(.callout).foregroundStyle(.secondary)
+            }
+        }.padding(.top, editing ? 0 : 56)
+    }
+
+    private func question(_ text: String) -> some View {
+        Text(text).padding(12).background(Color.iris.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+            .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private func draftRow(_ draft: SelectedDraft) -> some View {
+        let plan = draft.plan
+        let done = saved.contains(draft.id)
+        return Button { selected = draft } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(plan.title).font(.headline)
+                    Text(plan.date + (done ? " · Saved" : " · Review and edit")).font(.subheadline)
+                    if !plan.notes.isEmpty { Text(plan.notes).font(.footnote) }
+                    if !done && store.plans.contains(where: { $0.date == plan.date && $0.status == "planned" }) {
+                        Text("Already scheduled that day").font(.caption)
+                    }
+                }
+                Spacer()
+                Image(systemName: done ? "checkmark" : "chevron.right")
+            }.padding().background(Color.iris.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+        }.buttonStyle(.plain).disabled(done)
+    }
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Button { details = true } label: {
+                    Label("OpenAI · Training context", systemImage: "info.circle").font(.caption)
+                }.foregroundStyle(.secondary)
+                Spacer()
+                if !messages.isEmpty {
+                    Button("New chat", systemImage: "square.and.pencil") {
+                        messages.removeAll()
+                        saved.removeAll()
+                        problem = ""
+                        prompt = ""
+                    }.labelStyle(.iconOnly).disabled(pending != nil)
+                }
+            }
+            HStack(alignment: .bottom) {
+                TextField("Ask Coach…", text: $prompt, axis: .vertical)
+                    .focused($editing).lineLimit(1...6).padding(10).disabled(pending != nil)
+                Button(action: send) {
+                    Image(systemName: "arrow.up.circle.fill").font(.title).frame(width: 44, height: 44)
+                }.accessibilityLabel("Send to OpenAI")
+                    .disabled(pending != nil || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }.padding(4).overlay(RoundedRectangle(cornerRadius: 18).stroke(.secondary.opacity(0.35)))
+        }.padding()
+    }
+
+    private func send() {
+        editing = false
+        guard PlannerKey.saved else { setup = true; return }
+        var input = PlannerInput(prompt: prompt, goals: .init(miles: miles, runs: runs, lifts: lifts),
+                                 workouts: store.workouts, activities: store.activities, plans: store.plans)
+        input.conversation = messages.suffix(3).map(\.turn)
+        pending = prompt
+        prompt = ""
         problem = ""
-        reply = nil
-        saved.removeAll()
-        do {
-            let body = String(decoding: try input.encoded(), as: UTF8.self)
-            let response = try await PlannerKey.generate(body)
-            reply = try PlannerReply.decode(response)
-        } catch {
-            configured = PlannerKey.saved
-            problem = error.localizedDescription
+        Task {
+            defer { pending = nil }
+            do {
+                let body = String(decoding: try input.encoded(), as: UTF8.self)
+                let response = try await PlannerKey.generate(body)
+                let reply = try PlannerReply.decode(response)
+                messages.append(Exchange(turn: .init(input.prompt, reply),
+                                         drafts: reply.plans.map { SelectedDraft(plan: $0) }))
+            } catch {
+                prompt = input.prompt
+                problem = error.localizedDescription
+            }
         }
     }
 }

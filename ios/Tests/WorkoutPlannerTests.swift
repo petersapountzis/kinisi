@@ -15,17 +15,18 @@ import Foundation
         let run = activity
         activity.alternateIDs = [88]
         let planned = Plan(id: 456, date: "2027-01-10", title: "Long run", kind: "run", notes: "Private")
-        let input = PlannerInput(prompt: "45 minute upper body workout", now: today, goals: .init(miles: 12, runs: 2, lifts: 3),
+        var input = PlannerInput(prompt: "45 minute upper body workout", now: today, goals: .init(miles: 12, runs: 2, lifts: 3),
                                  workouts: [session, old], activities: [run, activity],
                                  plans: [planned, Plan(date: "2027-01-11", title: "Later"), Plan(date: "2027-01-05", title: "Skip", status: "skipped")])
         precondition(input.history.count == 2 && input.history.first?.meters == 5000)
         precondition(input.history.last?.sets.count == 1 && input.upcoming.count == 1)
+        input.conversation = [.init("Plan a run", PlannerReply(action: "propose", message: "Try this", plans: [planned]))]
         let data = try input.encoded()
         let payload = String(decoding: data, as: UTF8.self)
         for field in ["Private", "Skipped", "average_hr", "activity_id", "321", "456", "2026-12-07", "2027-01-11"] {
             precondition(!payload.contains(field), field)
         }
-        for field in ["weekly_goals", "exercise_id", "Long run", "2026-12-08", "2027-01-10"] {
+        for field in ["conversation", "Try this", "Plan a run", "drafts", "weekly_goals", "exercise_id", "Long run", "2026-12-08", "2027-01-10"] {
             precondition(payload.contains(field), field)
         }
         let draft = #"{"action":"propose","message":"Draft","plans":[{"id":0,"title":"Legs","date":"2027-01-04","status":"planned","kind":"strength","notes":"","sets":[{"exercise":"Leg Curl","exercise_id":"364","completed":false,"unit":"lb","reps":8,"weight":50}]}]}"#

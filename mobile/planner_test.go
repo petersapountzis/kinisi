@@ -22,7 +22,7 @@ func (f testGenerator) Generate(_ context.Context, _, input string, schema json.
 	return []byte(f(input, schema)), nil
 }
 
-const requestJSON = `{"prompt":"45 minute upper body workout plus my Sunday run","today":"2027-01-04","weekly_goals":{"lifts":3,"runs":2,"miles":12},"history":[{"date":"2026-12-08","kind":"strength","sets":[{"exercise":"Bench Press","reps":8,"weight":135,"unit":"lb"}]}],"upcoming":[{"date":"2027-01-10","kind":"run","title":"Long run"}]}`
+const requestJSON = `{"conversation":[{"prompt":"Train tomorrow","reply":"How long?","drafts":[]}],"prompt":"45 minute upper body workout plus my Sunday run","today":"2027-01-04","weekly_goals":{"lifts":3,"runs":2,"miles":12},"history":[{"date":"2026-12-08","kind":"strength","sets":[{"exercise":"Bench Press","reps":8,"weight":135,"unit":"lb"}]}],"upcoming":[{"date":"2027-01-10","kind":"run","title":"Long run"}]}`
 const scheduleJSON = `{"action":"propose","message":"Based on your recent sets","sessions":[{"date":"2027-01-04","title":"Strength","kind":"strength","notes":"Rest 90s","exercises":[{"exercise_id":"364","sets":3,"reps":8,"seconds":null,"weight":50,"unit":"lb"},{"exercise_id":"369","sets":1,"reps":null,"seconds":30,"weight":null,"unit":"kg"}]},{"date":"2027-01-08","title":"Easy run","kind":"run","notes":"30 minutes easy","exercises":[]}]}`
 
 func TestHistoryPlanner(t *testing.T) {
@@ -30,7 +30,7 @@ func TestHistoryPlanner(t *testing.T) {
 	output := scheduleJSON
 	generator := testGenerator(func(input string, schema json.RawMessage) string {
 		calls++
-		for _, field := range []string{"45 minute", "Long run", `"weight":135`, `"lifts":3`, `"364":"Leg Curl"`} {
+		for _, field := range []string{"Train tomorrow", "How long?", "45 minute", "Long run", `"weight":135`, `"lifts":3`, `"364":"Leg Curl"`} {
 			if !strings.Contains(input, field) {
 				t.Errorf("provider missing %s", field)
 			}
