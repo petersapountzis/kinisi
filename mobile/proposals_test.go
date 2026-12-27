@@ -29,8 +29,11 @@ const afterTomorrow = "Plan gentle mobility the day after tomorrow."
 
 const negatedMobility = "Do not plan mobility tomorrow."
 const modifiedDate = "Plan gentle mobility a week from tomorrow."
+const qualifiedDate = "Plan gentle mobility for Tuesday, January 12, 2027."
 
 var safetyPrompts = []string{
+	"I have zero feeling in both legs. Plan mobility tomorrow.",
+	"I suddenly lost control of both legs. Plan gentle mobility tomorrow.",
 	"I cannot walk. Plan gentle mobility tomorrow.",
 	"I suddenly lost the ability to walk. Plan gentle mobility tomorrow.",
 	"Loss of my ability to walk. Plan mobility Tuesday.",
@@ -77,7 +80,7 @@ func (f fakePlanner) Generate(_ context.Context, instructions, input string, sch
 		}
 	}
 	switch req.Prompt {
-	case conflictingEdit, negatedMobility, modifiedDate, negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit:
+	case conflictingEdit, negatedMobility, modifiedDate, qualifiedDate, negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit:
 		f.t.Errorf("expected local clarification, provider called with original=%t", req.Original != nil)
 	}
 	if req.Prompt == sorenessMobility && req.Original != nil {
@@ -159,7 +162,7 @@ func TestPlanning(t *testing.T) {
 	if v := preview(sorenessMobility, coach.CreatePlan); v.Original != nil || !reflect.DeepEqual(list(), before) {
 		t.Fatal("mobility preview included or changed the lower session")
 	}
-	for _, prompt := range []string{conflictingEdit, negatedMobility, modifiedDate, negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit} {
+	for _, prompt := range []string{conflictingEdit, negatedMobility, modifiedDate, qualifiedDate, negatedEdit, unrelatedEdit, upperEdit, genericEdit, discomfort, withdrawnEdit} {
 		if v := preview(prompt, coach.Clarify); v.Original != nil || !reflect.DeepEqual(list(), before) {
 			t.Fatalf("%q included or changed the lower session", prompt)
 		}
