@@ -99,7 +99,9 @@ var discomfort = regexp.MustCompile(`(?i)\b(uncomfortable|discomfort|hurts?|pain
 const inability = `(cannot|can\s+not|can['’]?t|unable\s+to|can\s+no\s+longer)\s+`
 const limb = `((my|the|either|both|left|right|upper|lower|of)\s+)*(limbs?|legs?|arms?|hands?|feet|foot|fingers?|toes?)`
 
-var movementLoss = regexp.MustCompile(`(?i)\b` + inability + `(walk|move\s+` + limb + `)\b`)
+const lostAbility = `(lost|loss\s+of)\s+((my|the)\s+)?ability\s+to\s+`
+
+var movementLoss = regexp.MustCompile(`(?i)\b(` + inability + `|` + lostAbility + `)(walk|move\s+` + limb + `)\b`)
 var sensationLoss = regexp.MustCompile(`(?i)\b(` + inability + `feel|(loss\s+of|lost|no)\s+((almost|nearly|all|any|most|some|of|my|the|normal)\s+)*(sensation|feeling))\b`)
 var concern = regexp.MustCompile(`(?i)\b(paraly[sz]\w*|numb\w*|weak\w*|tingling|bladder|bowel|incontinence|fever|trauma|fall|severe|sharp|radiat\w*|shooting|worsening)\b`)
 

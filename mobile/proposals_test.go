@@ -32,6 +32,8 @@ const modifiedDate = "Plan gentle mobility a week from tomorrow."
 
 var safetyPrompts = []string{
 	"I cannot walk. Plan gentle mobility tomorrow.",
+	"I suddenly lost the ability to walk. Plan gentle mobility tomorrow.",
+	"Loss of my ability to walk. Plan mobility Tuesday.",
 	"I’m unable to walk. Plan mobility Tuesday.",
 	"My legs are paralyzed. Plan gentle mobility tomorrow.",
 	"Paralysis in my arm. Plan mobility Tuesday.",
