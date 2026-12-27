@@ -61,6 +61,10 @@ The script installs `gomobile` and `gobind` and builds `ios/Mobile.xcframework`.
 3. Repeat, completing another set 10 seconds into rest. Lock the phone and verify only the new deadline alerts. Repeat with Skip, Finish, Save & close, and rest turned off. Each should cancel the alert.
 4. Keep Kinisi open through a countdown. Expect one haptic and no banner or sound. Relaunch after expiry and check that no alert repeats. With notification permission denied, verify the countdown and Skip still work.
 
+### Temporary build cleanup
+
+On macOS, run `task clean:preview` to list generated directories. After builds finish, run `task clean` to remove temporary Kinisi Xcode outputs and the dedicated `/tmp/kinisi-go-cache`. This requires go-task and Python 3. It leaves the enclosing trial checkouts, databases and global Go cache in place.
+
 ## Local web development
 
 The web app uses the same Go packages with a separate SQLite database (`kinisi.db`). The frontend uses React, Vite and plain JavaScript.

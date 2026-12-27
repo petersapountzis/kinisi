@@ -1,0 +1,14 @@
+version: '3'
+
+tasks:
+  clean:
+    desc: Remove temporary Kinisi Xcode outputs and the dedicated Go build cache
+    platforms: [darwin]
+    cmds:
+      - python3 scripts/clean.py --apply
+
+  clean:preview:
+    desc: List the temporary directories task clean would remove
+    platforms: [darwin]
+    cmds:
+      - python3 scripts/clean.py
