@@ -96,12 +96,15 @@ private struct RunProfile {
 
 // Compare like units within each sport before averaging their relative changes.
 // Use counts for an entire sport when some sessions lack miles or set records.
-private struct TrainingLoad {
+struct TrainingLoad {
     var summary = "No sessions"
     var detail = "No runs or lifts logged in the last seven days."
     var elevated = false
 
-    init(activities: [Activity], workouts: [Workout], boundaries: [String], today: String) {
+    init(activities: [Activity], workouts: [Workout], ending end: Date) {
+        let calendar = Calendar(identifier: .gregorian)
+        let boundaries = (0...4).map { Day.key(calendar.date(byAdding: .day, value: -6 - 7 * $0, to: end)!) }
+        let today = Day.key(end)
         let recent = activities.filter { $0.localDay >= boundaries.last! && $0.localDay <= today }
         let runs = recent.filter(\.running)
         let lifts = workouts.filter { $0.date >= boundaries.last! && $0.date <= today && $0.sets.contains(where: \.completed) }
@@ -184,8 +187,7 @@ struct WeeklyPlan {
         let week = Set(keys.prefix(7))
         let now = keys[index]
         runningHistory = activities.filter { $0.running && $0.localDay <= now }
-        let load = TrainingLoad(activities: activities, workouts: workouts,
-                                boundaries: (0...4).map { key(index - 6 - 7 * $0) }, today: now)
+        let load = TrainingLoad(activities: activities, workouts: workouts, ending: today)
         loadSummary = load.summary
         loadDetail = load.detail
         let logged = activities.filter { week.contains($0.localDay) && $0.localDay <= now }

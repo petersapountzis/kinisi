@@ -479,6 +479,13 @@ struct TrainingProgressView: View {
                 stat("Miles run", data.current.miles, data.previous.miles, color: .gold)
             }
             Text("vs. previous \(period.rawValue) days").font(.caption).foregroundStyle(Color.muted)
+            NavigationLink {
+                TrainingReport(dates: data.window.dates, week: nil)
+            } label: {
+                Label("Training report", systemImage: "chart.bar")
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption)
+            }
             ConsistencyGrid(data: data).id(data.window.start)
             DisclosureGroup("Muscle targets") {
                 progressAnatomy(data.workouts, exercises: store.exercises).id(data.window.start)
