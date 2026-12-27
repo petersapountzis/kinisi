@@ -165,7 +165,12 @@ struct CoachHistory {
         for index in chat.messages.indices {
             if let draft = chat.messages[index].drafts.firstIndex(where: { $0.id == id }) {
                 chat.messages[index].drafts[draft].saved = true
-                try update(chat, now: now)
+                // The calendar save already succeeded. Block repeat saves in this session.
+                do { try update(chat, now: now) }
+                catch {
+                    if let i = chats.firstIndex(where: { $0.id == chat.id }) { chats[i] = chat }
+                    throw error
+                }
                 return
             }
         }
@@ -174,11 +179,11 @@ struct CoachHistory {
     private mutating func update(_ chat: CoachChat, now: Date) throws {
         var latest = chat
         latest.updated = now
-        chats.removeAll { $0.id == latest.id }
-        chats.insert(latest, at: 0)
-        chats = Array(chats.prefix(5))
+        let next = [latest] + chats.filter { $0.id != latest.id }.prefix(4)
+        let archive = Array(next)
+        try persist(archive)
+        chats = archive
         activeID = latest.id
-        try persist(chats)
     }
 
     mutating func delete(_ id: UUID) throws {
@@ -481,7 +486,10 @@ private struct CoachView: View {
                 guard !Task.isCancelled else { return }
                 let reply = try PlannerReply.decode(response)
                 do { try history?.append(input.prompt, reply: reply) }
-                catch { problem = "Couldn’t save this conversation to your iPhone." }
+                catch {
+                    prompt = input.prompt
+                    problem = "Couldn’t save the reply. Your existing chats are unchanged."
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 prompt = input.prompt

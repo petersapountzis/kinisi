@@ -110,7 +110,20 @@ import Foundation
         precondition(history.chats.map(\.id) == [five[0], five[2]])
         precondition(history.messages.count == 1)
         // A failed disk write must leave the conversation available for retry.
+        for index in 1...3 {
+            history.open(nil)
+            try history.append("Extra \(index)", reply: clarification)
+        }
+        let before = history.chats.map(\.id)
+        precondition(before.count == 5)
+        history.open(nil)
         try FileManager.default.removeItem(at: directory)
+        do {
+            try history.append("Failed sixth", reply: clarification)
+            preconditionFailure("Append requires a writable archive")
+        } catch {
+            precondition(history.activeID == nil && history.chats.map(\.id) == before)
+        }
         let active = other.activeID!
         do {
             try other.delete(active)
