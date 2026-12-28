@@ -49,6 +49,7 @@ struct WeeklyPlanTests {
         let schedule = TrainingSchedule(activities: [activity(thursday, 4.8)], plans: [matched, pending])
         precondition(schedule.plans == [pending] && schedule.activities.count == 1)
         precondition(schedule.activities[0].runComparison == matched.runComparison)
+        precondition(schedule.activities[0].detail.contains("5 mi planned · −0.20 mi"))
         precondition(abs(schedule.activities[0].miles - 4.8) < 0.001)
         let history = [activity("2026-12-18", 7), activity("2026-12-21", 4)]
         func plan(_ activities: [Activity], _ bookings: [Plan] = [], day: String = thursday) -> WeeklyPlan {
@@ -93,6 +94,16 @@ struct WeeklyPlanTests {
         precondition(summary.loadSummary == "+50% vs usual")
         precondition(summary.runEstimate(for: activity(monday, 6))?.kind == .long)
         precondition(summary.runEstimate(for: timed(monday, 3, 1800, 140, 165))?.kind == .easy)
+        var run = timed(monday, 8.01, 3637, 154, 180)
+        let subtitle = run.detail
+        precondition(subtitle == "8.01 mi · 7:34 /mi · 61 min · 154 bpm", subtitle)
+        precondition(activity(monday, 4).detail == "4.00 mi")
+        run.distance = nil
+        precondition(run.detail == "61 min · 154 bpm")
+        run.duration = nil
+        precondition(run.detail == "154 bpm")
+        run.averageHR = nil
+        precondition(run.detail.isEmpty)
         let possible = summary.runEstimate(for: timed(monday, 3, 1350, 152, 190))
         precondition(possible?.kind == .intervals && possible?.label == "Possible intervals")
         precondition(summary.runEstimate(for: activity(monday, 4))?.kind == .unknown)
