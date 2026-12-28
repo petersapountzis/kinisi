@@ -46,6 +46,21 @@ struct ProgressTests {
         let suite = UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
+        let booking = Plan(date: today, title: "5 mi", kind: "run")
+        var overlap = ImportReview([first, copy], plans: [booking], defaults: defaults)
+        let duplicate = overlap.pending[0]
+        precondition(overlap.schedule.plans == [booking])
+        overlap.choose(String(copy.id), for: duplicate, defaults: defaults)
+        let reloaded = ImportReview([copy, first], plans: [booking], defaults: defaults)
+        for state in [overlap, reloaded] {
+            precondition(state.schedule.plans.isEmpty && state.counted.map(\.id) == [copy.id])
+            precondition(state.counted[0].runComparison == "5 mi planned · −4.00 mi")
+        }
+        let distinct = ImportReview(imports, plans: [booking], defaults: defaults)
+        precondition(distinct.schedule.plans == [booking] && distinct.counted.count == 2)
+        overlap.choose(nil, for: duplicate, defaults: defaults)
+        precondition(overlap.schedule.plans == [booking] && overlap.counted == [first, copy])
+
         var review = ImportReview(imports, defaults: defaults)
         precondition(review.pending.count == 1 && review.counted == imports)
         let pair = review.pending[0]

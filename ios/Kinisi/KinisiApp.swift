@@ -266,7 +266,7 @@ private struct SessionRecap: View {
 
     private var activity: Activity? {
         guard let id = activityID ?? workout?.garminActivityId else { return nil }
-        return store.imports.all.first { $0.activityId == id }
+        return store.activities.first { $0.activityId == id } ?? store.imports.all.first { $0.activityId == id }
     }
 
     private func metric(_ label: String, _ value: String) -> some View {

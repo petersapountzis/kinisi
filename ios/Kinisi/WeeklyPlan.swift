@@ -488,24 +488,48 @@ struct TrainingSchedule {
         self.activities = activities
         self.plans = []
         let indices = Dictionary(uniqueKeysWithValues: activities.indices.map { (activities[$0].id, $0) })
+        let runs = Dictionary(grouping: activities.indices.filter { activities[$0].running }) {
+            activities[$0].localDay
+        }
+        let candidates = Dictionary(grouping: plans.filter { $0.kind == "run" && $0.status != "skipped" }, by: \.date)
         for plan in plans {
             if let id = plan.matchedActivityId, let index = indices[id] {
                 self.activities[index].runComparison = plan.runComparison
+            } else if plan.matchedActivityId == nil, plan.kind == "run", plan.status != "skipped",
+                      candidates[plan.date]?.count == 1, let day = runs[plan.date], day.count == 1 {
+                // Go sees both recordings before device-local overlap choices.
+                self.activities[day[0]].runComparison = Self.comparison(plan, activities[day[0]])
             } else {
                 self.plans.append(plan)
             }
         }
+    }
+
+    private static func comparison(_ plan: Plan, _ run: Activity) -> String? {
+        guard let target = plan.plannedMiles else { return nil }
+        let label = String(format: "%g mi planned", target)
+        let delta = run.miles - target
+        guard let meters = run.distance, meters >= 0, abs(delta) >= 0.005 else { return label }
+        return label + String(format: " · %+.2f mi", delta).replacingOccurrences(of: "-", with: "−")
     }
 }
 
 struct ImportReview {
     let all: [Activity]
     let pairs: [ImportPair]
-    private(set) var counted: [Activity]
+    private var sourcePlans: [Plan]
+    private(set) var schedule = TrainingSchedule(activities: [], plans: [])
+    var counted: [Activity] { schedule.activities }
+
+    mutating func removePlan(_ id: Int64) {
+        sourcePlans.removeAll { $0.id == id }
+        schedule.plans.removeAll { $0.id == id }
+    }
+
     private(set) var decisions: [String: String]
     private static let key = "wearableOverlapChoices.v1"
 
-    init(_ imports: [Activity], defaults: UserDefaults = .standard) {
+    init(_ imports: [Activity], plans: [Plan] = [], defaults: UserDefaults = .standard) {
         all = imports
         decisions = defaults.dictionary(forKey: Self.key) as? [String: String] ?? [:]
         let parser = DateFormatter()
@@ -529,7 +553,7 @@ struct ImportReview {
             days[a.localDay, default: []].append((a, start))
         }
         pairs = matches
-        counted = imports
+        sourcePlans = plans
         apply()
     }
 
@@ -561,11 +585,12 @@ struct ImportReview {
                   omitted.insert(loser.id).inserted else { continue }
             aliases[winner.id, default: []].append(loser.id)
         }
-        counted = all.compactMap { activity in
+        let selected: [Activity] = all.compactMap { activity in
             guard !omitted.contains(activity.id) else { return nil }
             var result = activity
             result.alternateIDs = aliases[activity.id]
             return result
         }
+        schedule = TrainingSchedule(activities: selected, plans: sourcePlans)
     }
 }
