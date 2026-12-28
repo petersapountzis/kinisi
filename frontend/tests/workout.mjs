@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch(
+  process.env.KINISI_CHROME_PATH
+    ? { executablePath: process.env.KINISI_CHROME_PATH }
+    : { channel: "chrome" },
+);
 try {
   const page = await browser.newPage({
     viewport: { width: 375, height: 667 },
@@ -122,6 +126,38 @@ try {
     colorScheme: "dark",
   });
   forecast.setDefaultTimeout(4500);
+  // The custom lift above is deliberately unclassified. Seed a known
+  // completed upper-body session so forecasting has a real template.
+  const previous = new Date();
+  previous.setDate(previous.getDate() - 7);
+  const historyDate = [
+    previous.getFullYear(),
+    String(previous.getMonth() + 1).padStart(2, "0"),
+    String(previous.getDate()).padStart(2, "0"),
+  ].join("-");
+  const history = await forecast.request.post(
+    process.argv[2] + "/api/workouts",
+    {
+      data: {
+        date: historyDate,
+        title: "Upper",
+        sets: [
+          "Dumbbell Bench Press",
+          "Barbell Row",
+          "Triceps Pushdown",
+        ].flatMap((exercise) =>
+          Array.from({ length: 3 }, () => ({
+            exercise,
+            reps: 8,
+            weight: 100,
+            unit: "lb",
+            completed: true,
+          })),
+        ),
+      },
+    },
+  );
+  assert.equal(history.status(), 201);
   await forecast.goto(process.argv[2]);
   await forecast.locator("#view-forecast").click();
   const drafts = forecast.locator(".suggestion");

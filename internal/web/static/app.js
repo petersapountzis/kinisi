@@ -298,7 +298,7 @@ function groupSets(sets) {
  const groups=[];
  for (const set of sets) {
   const last=groups[groups.length-1];
-  if (last && last.name===set.exercise && last.id===(set.exercise_id||null)) last.sets.push(set);
+  if (last && !set.starts_card && last.name===set.exercise && last.id===(set.exercise_id||null)) last.sets.push(set);
   else groups.push({name:set.exercise,id:set.exercise_id||null,sets:[set]});
  }
  return groups;
@@ -386,9 +386,9 @@ form.addEventListener('submit',async event=>{
  event.preventDefault();
  if(editorOperation||!editor.open||!editorDirty())return;
  const cards=[...form.querySelectorAll('.exercise-card')];
- const sets=cards.flatMap(card=>[...card.querySelectorAll('.set-row')].map(row=>({exercise:$('[name=exercise]',card).value,exercise_id:$('[name=exercise_id]',card).value||null,reps:$('[name=reps]',row).value===''?null:Number($('[name=reps]',row).value),weight:$('[name=weight]',row).value===''?null:Number($('[name=weight]',row).value),unit:$('[name=unit]',row).value,completed:$('[name=completed]',row).checked,rir:row.dataset.rir!==undefined && $('[name=completed]',row).checked ? Number(row.dataset.rir) : undefined})));
+ const sets=cards.flatMap((card,cardIndex)=>[...card.querySelectorAll('.set-row')].map((row,rowIndex)=>({starts_card:cardIndex>0 && rowIndex===0 ? true : undefined,exercise:$('[name=exercise]',card).value,exercise_id:$('[name=exercise_id]',card).value||null,reps:$('[name=reps]',row).value===''?null:Number($('[name=reps]',row).value),weight:$('[name=weight]',row).value===''?null:Number($('[name=weight]',row).value),unit:$('[name=unit]',row).value,completed:$('[name=completed]',row).checked,rir:row.dataset.rir!==undefined && $('[name=completed]',row).checked ? Number(row.dataset.rir) : undefined})));
  if(sets.length>100){$('#form-error').textContent='A workout can contain at most 100 sets.';return;}
- const payload={date:form.elements.date.value,title:form.elements.title.value,garmin_activity_id:form.elements.garmin_activity_id.value?Number(form.elements.garmin_activity_id.value):null,sets};
+ const payload={date:form.elements.date.value,title:form.elements.title.value,notes:editing?.notes,garmin_activity_id:form.elements.garmin_activity_id.value?Number(form.elements.garmin_activity_id.value):null,sets};
  if(form.elements.garmin_activity_id.disabled){$('#form-error').textContent='Wait for Garmin activities to load.';return;}
  // Keep the submitted version as the baseline even if another set changes in flight.
  const savedSnapshot=editorSnapshot();

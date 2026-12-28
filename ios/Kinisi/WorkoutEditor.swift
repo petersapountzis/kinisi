@@ -87,7 +87,23 @@ struct DraftSet: Identifiable, Equatable {
     var count: Int? { Int(reps) }
     var validCount: Bool { count.map { (1...(timed ? 86_400 : 1_000)).contains($0) } ?? false }
     var validWeight: Bool { load.map { (0...10000).contains($0) } ?? false }
-    var canFinish: Bool { validCount && (validWeight || (timed && weight.isEmpty)) }
+    static let ratings = 0...5
+    var canFinish: Bool {
+        validCount && (validWeight || (timed && weight.isEmpty)) &&
+            (timed || rir.map { Self.ratings.contains($0) } ?? true)
+    }
+
+    var logDraft: DraftSet {
+        var draft = self
+        if !completed { draft.reps = "" }
+        draft.completed = true
+        return draft
+    }
+
+    var effortLabel: String {
+        rir.map { $0 == 5 ? "5+" : String($0) } ?? "Optional"
+    }
+
     var valid: Bool {
         (reps.isEmpty || validCount) && (weight.isEmpty || validWeight) && (!completed || canFinish)
     }
@@ -496,7 +512,7 @@ struct WorkoutEditor: View {
         }
         .sheet(item: $logging) { row in
             if let next = draft.payload.upcomingSet {
-                LogSetForm(next: next, row: row) { result in
+                LogSetForm(exercise: next.exercise, number: next.number, target: next.reps, row: row) { result in
                     guard let i = draft.moves.firstIndex(where: { $0.rows.contains { $0.id == row.id } }),
                           let j = draft.moves[i].rows.firstIndex(where: { $0.id == row.id }),
                           !draft.moves[i].rows[j].completed else { return }
@@ -702,28 +718,31 @@ struct WorkoutEditor: View {
     }
 }
 
+private func effortChoices(_ row: Binding<DraftSet>) -> some View {
+    Picker("How many more reps could you have done?", selection: row.rir) {
+        Text("Unrated").tag(nil as Int?)
+        ForEach(DraftSet.ratings, id: \.self) { count in
+            Text(["0 · No more reps", "1 more rep", "2 more reps", "3 more reps",
+                  "4 more reps", "5 or more reps"][count]).tag(Optional(count))
+        }
+    }.pickerStyle(.inline)
+}
+
 private struct LogSetForm: View {
-    let next: UpcomingSet
-    let row: DraftSet
+    let exercise: String
+    let number: Int
+    let target: Int?
     let save: (DraftSet) -> Void
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
-    @State private var reps = ""
-    @State private var weight: String
+    @State private var result: DraftSet
 
-    init(next: UpcomingSet, row: DraftSet, save: @escaping (DraftSet) -> Void) {
-        self.next = next
-        self.row = row
+    init(exercise: String, number: Int, target: Int? = nil, row: DraftSet, save: @escaping (DraftSet) -> Void) {
+        self.exercise = exercise
+        self.number = number
+        self.target = target
         self.save = save
-        _weight = State(initialValue: row.weight)
-    }
-
-    private var result: DraftSet {
-        var set = row
-        set.reps = reps
-        set.weight = weight
-        set.completed = true
-        return set
+        _result = State(initialValue: row.logDraft)
     }
 
     var body: some View {
@@ -731,17 +750,24 @@ private struct LogSetForm: View {
             Form {
                 Section {
                     LabeledContent("Reps completed") {
-                        TextField("Reps", text: $reps).keyboardType(.numberPad).focused($focused)
+                        TextField("Reps", text: $result.reps).keyboardType(.numberPad).focused($focused)
                     }
-                    LabeledContent("Weight (\(row.unit))") {
-                        TextField("0 for bodyweight", text: $weight).keyboardType(.decimalPad)
+                    LabeledContent("Weight (\(result.unit))") {
+                        TextField("0 for bodyweight", text: $result.weight).keyboardType(.decimalPad)
                     }
-                } header: { Text("Set \(next.number)") } footer: {
-                    if let target = next.reps { Text("Planned · \(target) reps") }
+                    if !result.timed {
+                        LabeledContent("Reps in reserve (RIR)") {
+                            Menu(result.effortLabel) { effortChoices($result) }
+                                .tint(Color.iris)
+                                .sensoryFeedback(.selection, trigger: result.rir)
+                        }
+                    }
+                } header: { Text("Set \(number)") } footer: {
+                    if let target { Text("Planned · \(target) reps") }
                 }
             }
             .multilineTextAlignment(.trailing)
-            .navigationTitle(next.exercise)
+            .navigationTitle(exercise)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -868,6 +894,7 @@ private struct ExerciseBlock: View {
     let swap: () -> Void
     let remove: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var editingSet: DraftSet?
     @State private var removing: UUID?
     @State private var needsValues = false
 
@@ -986,13 +1013,15 @@ private struct ExerciseBlock: View {
                 }
                 if !reviewing && row.completed && !row.timed {
                     Menu {
+                        Button("Edit set", systemImage: "pencil") { editingSet = row }
+                        Divider()
                         effortChoices($row)
                     } label: {
                         HStack {
                             Image(systemName: "gauge.with.dots.needle.50percent")
                             Text("Reps left in reserve")
                             Spacer()
-                            Text(row.rir.map { $0 == 5 ? "5+" : String($0) } ?? "Optional")
+                            Text(row.effortLabel)
                                 .fontWeight(.semibold)
                             Image(systemName: "chevron.up.chevron.down").font(.caption2)
                         }
@@ -1024,6 +1053,14 @@ private struct ExerciseBlock: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(Color.panel, in: RoundedRectangle(cornerRadius: 20))
+        .sheet(item: $editingSet) { row in
+            if let index = move.rows.firstIndex(where: { $0.id == row.id }) {
+                LogSetForm(exercise: move.name, number: index + 1, row: row) { result in
+                    guard let current = move.rows.firstIndex(of: row) else { return }
+                    move.rows[current] = result
+                }
+            }
+        }
         .alert(move.timed ? "Check time and weight" : "Enter reps and weight first", isPresented: $needsValues) {
             Button("OK", role: .cancel) {}
         } message: { Text(move.timed ? "Enter 1–86,400 seconds and an optional weight from 0 to 10,000." : "Use zero weight for bodyweight exercises.") }
@@ -1032,16 +1069,6 @@ private struct ExerciseBlock: View {
         ), presenting: removing) { id in
             Button("Remove set", role: .destructive) { move.rows.removeAll { $0.id == id } }
         }
-    }
-
-    private func effortChoices(_ row: Binding<DraftSet>) -> some View {
-        Picker("How many more reps could you have done?", selection: row.rir) {
-            Text("Unrated").tag(nil as Int?)
-            ForEach(0...5, id: \.self) { count in
-                Text(["0 · No more reps", "1 more rep", "2 more reps", "3 more reps",
-                      "4 more reps", "5 or more reps"][count]).tag(Optional(count))
-            }
-        }.pickerStyle(.inline)
     }
 
     private func rowFields(_ binding: Binding<DraftSet>, index: Int) -> some View {

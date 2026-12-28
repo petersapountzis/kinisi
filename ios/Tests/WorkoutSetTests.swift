@@ -101,9 +101,39 @@ struct WorkoutSetTests {
         precondition(resumed.payload.sets == [logged, row])
     }
 
-    static func main() throws {
+    static func checkSetEditor() throws {
+        let pending = DraftSet(reps: "10", weight: "100")
+        var edit = pending.logDraft
+        precondition(edit.id == pending.id && edit.reps.isEmpty && edit.weight == "100" && edit.rir == nil)
+        edit.reps = "8"
+        edit.weight = "110"
+        for rating in [nil, 0, 1, 2, 3, 4, 5, nil] as [Int?] {
+            edit.rir = rating
+            precondition(edit.canFinish && edit.completed)
+            let sets = DraftMove(name: "Bench", rows: [edit]).sets
+            let saved = try JSONDecoder().decode([LiftSet].self, from: JSONEncoder().encode(sets))
+            let row = DraftMove.make(saved, suggestion: nil)[0].rows[0]
+            edit = row.logDraft
+            precondition(edit == row && edit.count == 8 && edit.load == 110 && edit.rir == rating)
+            precondition(edit.effortLabel == (rating == 5 ? "5+" : rating.map(String.init) ?? "Optional"))
+            // Cancel drops the local changes without modifying the saved row.
+            var cancelled = row.logDraft
+            cancelled.rir = rating == nil ? 0 : nil
+            cancelled.reps = "9"
+            precondition(row.logDraft == edit && cancelled != edit)
+        }
+        let hold = DraftSet(reps: "30", timed: true, completed: true, rir: 2)
+        precondition(DraftMove(name: "Hold", rows: [hold]).sets[0].rir == nil)
+    }
+
+    @MainActor static func main() throws {
         try checkReorder()
+        try checkSetEditor()
         try checkCopies()
+        for rating in [-1, 6] {
+            let invalid = DraftSet(reps: "8", weight: "20", completed: true, rir: rating)
+            precondition(!invalid.canFinish, "Invalid RIR must block saving")
+        }
         let first = LiftSet(exercise: "Bench", reps: 10, weight: 100, completed: true, rir: 3)
         let last = LiftSet(exercise: "Bench", reps: 8, weight: 110, completed: true, rir: 1)
         let blank = LiftSet(exercise: "Bench")
