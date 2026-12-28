@@ -91,9 +91,6 @@ func (s *Store) Plans(ctx context.Context, from, to string) ([]training.Plan, er
 			continue
 		}
 		p := &out[indices[0]]
-		if p.Status != "planned" {
-			continue
-		}
 		a := runs[day][0]
 		p.Status = "completed"
 		p.MatchedActivityID = a.ID
