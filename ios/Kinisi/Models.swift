@@ -72,6 +72,11 @@ struct LiftSet: Codable, Equatable {
     var rir: Int? = nil
     var durationSeconds: Int? = nil
     var startsCard: Bool? = nil
+
+    func continuesCard(after previous: LiftSet) -> Bool {
+        startsCard != true && exercise == previous.exercise && exerciseId == previous.exerciseId
+            && (durationSeconds != nil) == (previous.durationSeconds != nil)
+    }
 }
 struct ActivityType: Codable, Equatable { var typeKey: String }
 struct Activity: Codable, Equatable, Identifiable {

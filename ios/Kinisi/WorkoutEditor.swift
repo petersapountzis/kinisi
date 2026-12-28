@@ -180,14 +180,10 @@ private extension DraftSet {
 }
 
 extension DraftMove {
-    fileprivate func matches(_ set: LiftSet) -> Bool {
-        name == set.exercise && catalogID == set.exerciseId && timed == (set.durationSeconds != nil)
-    }
-
     static func make(_ sets: [LiftSet], suggestion: Suggestion?) -> [DraftMove] {
         var moves: [DraftMove] = []
-        for set in sets {
-            if set.startsCard != true, let last = moves.last, last.matches(set) {
+        for (index, set) in sets.enumerated() {
+            if index > 0, set.continuesCard(after: sets[index - 1]) {
                 moves[moves.count - 1].rows.append(DraftSet(set))
             } else {
                 var move = DraftMove(name: set.exercise, catalogID: set.exerciseId, rows: [DraftSet(set)])
@@ -226,7 +222,7 @@ struct SessionDraft: Equatable {
         for move in moves {
             var sets = move.sets
             // Only adjacent matching cards need an explicit boundary in the flat session.
-            if let previous = result.sets.last, move.matches(previous), !sets.isEmpty {
+            if let previous = result.sets.last, let first = sets.first, first.continuesCard(after: previous) {
                 sets[0].startsCard = true
             }
             result.sets.append(contentsOf: sets)
