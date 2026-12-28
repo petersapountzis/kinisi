@@ -26,3 +26,11 @@ test('paired dumbbell volume follows the recorded weight convention',()=>{
  ];
  assert.equal(totals([{sets}],[]).volume,120*6+2*65*9);
 });
+test('only the linked plan folds into the recorded run',()=>{
+ const run={activityId:10,distance:7724.8512,activityType:{typeKey:'running'}};
+ const matched={matchedActivityId:10,runComparison:'5 mi planned · −0.20 mi'};
+ const pending={status:'planned'};
+ assert.deepEqual(require('./dashboard.js').visiblePlans([pending,matched],[run]),[pending]);
+ assert.equal(run.runComparison,matched.runComparison);
+ assert.equal(totals([],[run]).meters,7724.8512);
+});

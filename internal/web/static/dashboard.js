@@ -20,6 +20,15 @@
   for(const activity of activities)if(!linked.has(activity.activityId))add(activity.startTimeLocal?.slice(0,10));
   return counts;
  }
- root.kinisiDashboard={loadBasis,totals,activityDays,isComplete};
+ function visiblePlans(plans,activities){
+  const byId=new Map(activities.map(a=>[a.activityId,a]));
+  return plans.filter(plan=>{
+   const run=byId.get(plan.matchedActivityId);
+   if(!run)return true;
+   run.runComparison=plan.runComparison;
+   return false;
+  });
+ }
+ root.kinisiDashboard={visiblePlans,loadBasis,totals,activityDays,isComplete};
  if(typeof module!=='undefined')module.exports=root.kinisiDashboard;
 })(globalThis);

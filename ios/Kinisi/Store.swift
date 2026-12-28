@@ -147,7 +147,7 @@ enum Credentials {
     @Published private(set) var exercises: [Exercise] = []
     @Published private(set) var suggestions: [Suggestion] = []
     @Published private(set) var routines: [Routine] = []
-    @Published private(set) var plans: [Plan] = []
+    var plans: [Plan] { imports.schedule.plans }
     @Published var error: String?
     @Published private(set) var restoring = false
     var canRestore: Bool { loadState.allowsRestore && !syncing && !startingWorkout && activeWorkout == nil }
@@ -181,7 +181,6 @@ enum Credentials {
         workouts = []
         imports = ImportReview([])
         routines = []
-        plans = []
         suggestions = []
         loadState = .opening
         await reload()
@@ -282,7 +281,7 @@ enum Credentials {
             let s = try await db.read("forecast?from="+Day.key(), as:[Suggestion].self)
             guard generation == ticket else { return }
             loadState = .ready
-            workouts = w; imports = ImportReview(a); plans = p; suggestions = s
+            workouts = w; imports = ImportReview(a, plans: p); suggestions = s
             routines = library
             error = nil
             if !checkedForResume {
@@ -361,7 +360,7 @@ enum Credentials {
         // Invalidate reads started before this write. Refresh the forecast and
         // Garmin matches once when leaving the editor, not on every keystroke.
         generation += 1
-        if let source = workout.sourcePlanId { plans.removeAll { $0.id == source } }
+        if let source = workout.sourcePlanId { imports.removePlan(source) }
         if let suggestion { accepted[saved.id] = suggestion }
         suggestions.removeAll { $0.date == saved.date || $0.date == suggestion?.date }
         workouts = (workouts.filter { $0.id != saved.id } + [saved]).sorted {
