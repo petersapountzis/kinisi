@@ -282,7 +282,8 @@ enum Credentials {
             let s = try await db.read("forecast?from="+Day.key(), as:[Suggestion].self)
             guard generation == ticket else { return }
             loadState = .ready
-            workouts = w; imports = ImportReview(a); plans = p; suggestions = s
+            let schedule = TrainingSchedule(activities: a, plans: p)
+            workouts = w; imports = ImportReview(schedule.activities); plans = schedule.plans; suggestions = s
             routines = library
             error = nil
             if !checkedForResume {

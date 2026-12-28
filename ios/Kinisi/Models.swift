@@ -80,8 +80,11 @@ struct Activity: Codable, Equatable, Identifiable {
     var activityName, startTimeLocal, notes: String
     var activityType: ActivityType
     var distance, duration, averageHR, maxHR, elevationGain: Double?
+    var runComparison: String?
 }
 struct Plan: Codable, Equatable, Identifiable {
+    var matchedActivityId: Int64?
+    var runComparison: String?
     var id: Int64 = 0
     var date, title: String
     var kind = "strength", status = "planned", notes = ""

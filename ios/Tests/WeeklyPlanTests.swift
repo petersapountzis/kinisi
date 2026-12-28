@@ -43,6 +43,13 @@ struct WeeklyPlanTests {
                      activityType: ActivityType(typeKey: kind), distance: miles * 1609.344)
         }
         let thursday = "2026-12-24"
+        let matched = Plan(matchedActivityId: 12, runComparison: "5 mi planned · −0.20 mi",
+                           date: thursday, title: "5 mi", kind: "run", status: "completed")
+        let pending = Plan(date: thursday, title: "Another run", kind: "run")
+        let schedule = TrainingSchedule(activities: [activity(thursday, 4.8)], plans: [matched, pending])
+        precondition(schedule.plans == [pending] && schedule.activities.count == 1)
+        precondition(schedule.activities[0].runComparison == matched.runComparison)
+        precondition(abs(schedule.activities[0].miles - 4.8) < 0.001)
         let history = [activity("2026-12-18", 7), activity("2026-12-21", 4)]
         func plan(_ activities: [Activity], _ bookings: [Plan] = [], day: String = thursday) -> WeeklyPlan {
             WeeklyPlan(today: Day.formatter.date(from: day)!, activities: activities,

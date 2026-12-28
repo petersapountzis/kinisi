@@ -480,6 +480,24 @@ struct ImportPair: Identifiable {
     var id: String { "\(first.id)/\(second.id)" }
 }
 
+struct TrainingSchedule {
+    var activities: [Activity]
+    var plans: [Plan]
+
+    init(activities: [Activity], plans: [Plan]) {
+        self.activities = activities
+        self.plans = []
+        let indices = Dictionary(uniqueKeysWithValues: activities.indices.map { (activities[$0].id, $0) })
+        for plan in plans {
+            if let id = plan.matchedActivityId, let index = indices[id] {
+                self.activities[index].runComparison = plan.runComparison
+            } else {
+                self.plans.append(plan)
+            }
+        }
+    }
+}
+
 struct ImportReview {
     let all: [Activity]
     let pairs: [ImportPair]

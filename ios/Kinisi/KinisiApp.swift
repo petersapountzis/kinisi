@@ -173,6 +173,9 @@ private struct LogForm: View {
                     if a.supportsRunRoute {
                         Section { RunRoute(activityID: a.id).id(a.id) }
                     }
+                    if let comparison = a.runComparison {
+                        Text(comparison).font(.caption).foregroundStyle(Color.muted)
+                    }
                     if let estimate = WeeklyPlan.runEstimate(for: a, history: store.activities) {
                         Section("Run estimate") {
                             Label(estimate.label, systemImage: "figure.run").foregroundStyle(Color.gold)
@@ -338,6 +341,9 @@ private struct SessionRecap: View {
                 if let peak = a.maxHR { metric("Peak bpm", String(Int(peak.rounded()))) }
                 if let gain = a.elevationGain, gain > 0 { metric("Gain (ft)", Int((gain * 3.28084).rounded()).formatted()) }
             }.padding(16).background(Color.sessionGlow, in: RoundedRectangle(cornerRadius: 22))
+            if let comparison = a.runComparison {
+                Text(comparison).font(.caption).foregroundStyle(Color.muted)
+            }
             if let estimate = WeeklyPlan.runEstimate(for: a, history: store.activities) {
                 DisclosureGroup(estimate.label) {
                     Text(estimate.reason).font(.subheadline).foregroundStyle(Color.muted)

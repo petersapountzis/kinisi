@@ -266,6 +266,7 @@ private extension Activity {
                 labels.append(String(format: "%d:%02d /mi", pace / 60, pace % 60))
             }
         }
+        if let runComparison { labels.append(runComparison) }
         if let duration { labels.append("\(Int((duration/60).rounded())) min") }
         if let averageHR { labels.append("\(Int(averageHR.rounded())) bpm") }
         return labels.joined(separator: " · ")
