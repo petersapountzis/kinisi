@@ -256,22 +256,6 @@ private enum LocalDay {
     }
 }
 
-private extension Activity {
-    var detail: String {
-        var labels: [String] = []
-        if let distance, distance > 0, !strength {
-            labels.append(String(format: "%.2f mi", distance / 1609.344))
-            if running, let duration, duration > 0 {
-                let pace = Int((duration * 1609.344 / distance).rounded())
-                labels.append(String(format: "%d:%02d /mi", pace / 60, pace % 60))
-            }
-        }
-        if let duration { labels.append("\(Int((duration/60).rounded())) min") }
-        if let averageHR { labels.append("\(Int(averageHR.rounded())) bpm") }
-        return labels.joined(separator: " · ")
-    }
-}
-
 private struct TrainingDay: Identifiable {
     let date: Date
     let workouts: [Workout]
@@ -888,7 +872,7 @@ struct Dashboard: View {
         }.fixedSize(horizontal: false, vertical: true)
     }
 
-    private func dayRow(_ day: TrainingDay, linked: Set<Int64>, week: WeeklyPlan) -> some View {
+    private func dayRow(_ day: TrainingDay, linked: Set<Int64>) -> some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading) {
                 Text(day.date, format: .dateTime.weekday(.abbreviated))
@@ -945,9 +929,7 @@ struct Dashboard: View {
                     }
                 }
                 ForEach(day.activities.filter { !$0.linked(to: linked) }) { activity in
-                    let run = activity.running ? week.runEstimate(for: activity)?.label : nil
-                    let detail = [run, activity.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                    session(activity.activityName, detail: detail,
+                    session(activity.activityName, detail: activity.detail,
                             color: activity.running ? .gold : activity.strength ? .iris : .muted, synced: activity) {
                         store.present(.activity(activity))
                     }
@@ -1052,7 +1034,7 @@ struct Dashboard: View {
         }
     }
 
-    private func timeline(_ days: [TrainingDay], week: WeeklyPlan) -> some View {
+    private func timeline(_ days: [TrainingDay]) -> some View {
         let linked = Set(days.flatMap(\.workouts).compactMap(\.garminActivityId))
         // Keep empty rows as drop targets while a session can be moved.
         let showDropTargets = calendarVisible && days.contains { day in
@@ -1082,7 +1064,7 @@ struct Dashboard: View {
             }
             if visible.isEmpty { Text("No sessions logged.").foregroundStyle(Color.muted) }
             ForEach(visible) { day in
-                dayRow(day, linked: linked, week: week)
+                dayRow(day, linked: linked)
                     .modifier(SessionDestination(day: day.id) {})
                 Divider()
             }
@@ -1108,7 +1090,7 @@ struct Dashboard: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if calendarVisible {
                         calendarHeader(days)
-                        timeline(days, week: week)
+                        timeline(days)
                     } else {
                         let highlights = store.sessions.highlights(from: Date(), workouts: store.workouts,
                             plans: store.plans, activities: store.activities, suggestions: week.suggestions, routes: week.routes)
@@ -1121,10 +1103,10 @@ struct Dashboard: View {
                                 Label("Report for " + selected.date.formatted(.dateTime.weekday(.wide)), systemImage: "chart.bar")
                                     .font(.subheadline)
                             }
-                            timeline([selected], week: week)
+                            timeline([selected])
                         } else {
                             let recent = TrainingDay.make(ProgressWindow(days: 7, offset: 0).dates, store: store)
-                            timeline(recent.reversed().map { $0.logged }, week: week)
+                            timeline(recent.reversed().map { $0.logged })
                         }
                     }
                 }

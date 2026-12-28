@@ -86,6 +86,16 @@ struct WeeklyPlanTests {
         precondition(summary.loadSummary == "+50% vs usual")
         precondition(summary.runEstimate(for: activity(monday, 6))?.kind == .long)
         precondition(summary.runEstimate(for: timed(monday, 3, 1800, 140, 165))?.kind == .easy)
+        var run = timed(monday, 8.01, 3637, 154, 180)
+        let subtitle = run.detail
+        precondition(subtitle == "8.01 mi · 7:34 /mi · 61 min · 154 bpm", subtitle)
+        precondition(activity(monday, 4).detail == "4.00 mi")
+        run.distance = nil
+        precondition(run.detail == "61 min · 154 bpm")
+        run.duration = nil
+        precondition(run.detail == "154 bpm")
+        run.averageHR = nil
+        precondition(run.detail.isEmpty)
         let possible = summary.runEstimate(for: timed(monday, 3, 1350, 152, 190))
         precondition(possible?.kind == .intervals && possible?.label == "Possible intervals")
         precondition(summary.runEstimate(for: activity(monday, 4))?.kind == .unknown)

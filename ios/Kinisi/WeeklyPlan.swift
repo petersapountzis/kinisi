@@ -5,6 +5,20 @@ extension Activity {
     var strength: Bool { ["strength_training", "fitness_equipment"].contains(activityType.typeKey) }
     var localDay: String { String(startTimeLocal.prefix(10)) }
     var miles: Double { max(0, distance ?? 0) / 1609.344 }
+
+    var detail: String {
+        var labels: [String] = []
+        if let distance, distance > 0, !strength {
+            labels.append(String(format: "%.2f mi", distance / 1609.344))
+            if running, let duration, duration > 0 {
+                let pace = Int((duration * 1609.344 / distance).rounded())
+                labels.append(String(format: "%d:%02d /mi", pace / 60, pace % 60))
+            }
+        }
+        if let duration { labels.append("\(Int((duration/60).rounded())) min") }
+        if let averageHR { labels.append("\(Int(averageHR.rounded())) bpm") }
+        return labels.joined(separator: " · ")
+    }
 }
 
 extension Plan {
