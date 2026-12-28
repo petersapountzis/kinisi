@@ -301,7 +301,7 @@ func ValidateBackupReads(ctx context.Context, conn *sql.DB) error {
 			}
 		}
 	}
-	plans, err := s.Plans(ctx, "", end)
+	plans, err := s.savedPlans(ctx, "", end)
 	if err := checkRecords(plans, err); err != nil {
 		return fmt.Errorf("unreadable plans: %w", err)
 	}

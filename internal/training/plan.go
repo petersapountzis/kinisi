@@ -8,13 +8,15 @@ import (
 
 // Plan is distinct from a completed workout or imported activity.
 type Plan struct {
-	Sets   []Set  `json:"sets"`
-	ID     int64  `json:"id"`
-	Date   string `json:"date"`
-	Title  string `json:"title"`
-	Kind   string `json:"kind"`
-	Status string `json:"status"`
-	Notes  string `json:"notes"`
+	MatchedActivityID int64  `json:"matchedActivityId,omitempty"`
+	RunComparison     string `json:"runComparison,omitempty"`
+	Sets              []Set  `json:"sets"`
+	ID                int64  `json:"id"`
+	Date              string `json:"date"`
+	Title             string `json:"title"`
+	Kind              string `json:"kind"`
+	Status            string `json:"status"`
+	Notes             string `json:"notes"`
 }
 
 func (p *Plan) Validate() error {

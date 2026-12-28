@@ -294,6 +294,12 @@ func TestRunPlanReconciliation(t *testing.T) {
 		if err != nil || len(plans) < 3 || plans[0].Status != status || plans[0].Title != "Easy 5 mi" || plans[1].Status != "planned" || plans[2].Status != "skipped" {
 			t.Fatalf("want %s, got %+v %v", status, plans, err)
 		}
+		if status == "completed" && (plans[0].MatchedActivityID != 1 || plans[0].RunComparison != "5 mi planned · −0.20 mi") {
+			t.Fatal(plans[0])
+		}
+		if status == "planned" && plans[0].MatchedActivityID != 0 {
+			t.Fatal(plans[0])
+		}
 	}
 	sync(bike)
 	check("planned")
@@ -313,4 +319,11 @@ func TestRunPlanReconciliation(t *testing.T) {
 	check("completed")
 	save("run", "planned")
 	check("planned")
+}
+
+func TestRunComparison(t *testing.T) {
+	meters := 5 * 1609.344
+	if runComparison("Easy", &meters) != "" || runComparison("5 miles", &meters) != "5 mi planned" || runComparison("4,5 mi", &meters) != "4.5 mi planned · +0.50 mi" || runComparison("5mi", nil) != "5 mi planned" {
+		t.Fatal("unexpected run comparison")
+	}
 }
