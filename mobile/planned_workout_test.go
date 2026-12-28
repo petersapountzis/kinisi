@@ -58,11 +58,23 @@ func TestStartMixedStrengthPlan(t *testing.T) {
 	if len(workout.Sets) != 2 || workout.SourcePlanID != nil {
 		t.Fatalf("bad start: %+v", workout)
 	}
-	for i := range workout.Sets {
-		*workout.Sets[i].Completed = true
-	}
+	// Move the pending hold before the logged crunch, then resume and finish.
 	rir := 2
 	workout.Sets[0].RIR = &rir
+	*workout.Sets[0].Completed = true
+	workout.Sets[0], workout.Sets[1] = workout.Sets[1], workout.Sets[0]
+	request("PUT", fmt.Sprintf("workouts/%d", workout.ID), encode(workout), &workout)
+	var active []training.Workout
+	request("GET", "workouts"+days, "", &active)
+	if len(active) != 1 || len(active[0].Sets) != 2 {
+		t.Fatalf("missing active workout: %+v", active)
+	}
+	workout = active[0]
+	hold, rep := workout.Sets[0], workout.Sets[1]
+	if hold.Exercise != "Plank" || *hold.Completed || rep.Exercise != "Crunch" || !*rep.Completed || rep.RIR == nil || *rep.RIR != rir {
+		t.Fatalf("lost order or progress: %+v", workout)
+	}
+	*workout.Sets[0].Completed = true
 	request("PUT", fmt.Sprintf("workouts/%d", workout.ID), encode(workout), &workout)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
@@ -78,7 +90,7 @@ func TestStartMixedStrengthPlan(t *testing.T) {
 	if len(plans) != 0 || len(saved) != 1 || saved[0].Notes != "Two rounds" || len(saved[0].Sets) != 2 {
 		t.Fatalf("plans %+v workouts %+v", plans, saved)
 	}
-	rep, hold := saved[0].Sets[0], saved[0].Sets[1]
+	hold, rep = saved[0].Sets[0], saved[0].Sets[1]
 	if rep.RIR == nil || *rep.RIR != 2 || hold.Reps != nil || hold.DurationSeconds == nil || *hold.DurationSeconds != 45 || !*hold.Completed {
 		t.Fatalf("lost logged data: %+v", saved)
 	}

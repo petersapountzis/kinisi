@@ -208,9 +208,13 @@ extension DraftMove {
     }
 }
 
-private struct SessionDraft: Equatable {
+struct SessionDraft: Equatable {
     var workout: Workout
     var moves: [DraftMove]
+
+    mutating func reorder(from offsets: IndexSet, to destination: Int) {
+        moves.move(fromOffsets: offsets, toOffset: destination)
+    }
 
     var payload: Workout {
         var result = workout
@@ -280,6 +284,7 @@ struct WorkoutEditor: View {
     @State private var initialScroll: UUID?
     @State private var appeared = false
     @State private var countdown: SetCountdown?
+    @State private var reordering = false
     @State private var logging: DraftSet?
 
     init(workout: Workout, suggestion: Suggestion? = nil) {
@@ -359,6 +364,15 @@ struct WorkoutEditor: View {
                         Text(suggestion.reason).font(.subheadline).foregroundStyle(Color.muted)
                     }
                     sessionInfo
+                    if live && !reviewing && draft.moves.count > 1 {
+                        Button {
+                            hideKeyboard()
+                            reordering = true
+                        } label: {
+                            Label("Reorder exercises", systemImage: "arrow.up.arrow.down")
+                                .frame(minHeight: 44)
+                        }
+                    }
                     ForEach($draft.moves) { $move in
                         let id = move.id
                         ExerciseBlock(move: $move, reviewing: reviewing,
@@ -433,6 +447,34 @@ struct WorkoutEditor: View {
                   let row = draft.moves.lazy.flatMap({ $0.rows }).first(where: { !$0.completed }) else { return }
             RestTimer.shared.logRequest = nil
             logging = row
+        }
+        .sheet(isPresented: $reordering) {
+            NavigationStack {
+                List {
+                    ForEach(draft.moves) { move in
+                        HStack {
+                            Text(move.name)
+                            Spacer()
+                            Text("\(move.rows.filter(\.completed).count)/\(move.rows.count) done")
+                                .font(.subheadline).monospacedDigit().foregroundStyle(Color.muted)
+                        }
+                        .frame(minHeight: 44)
+                        .listRowBackground(Color.panel)
+                    }
+                    .onMove { draft.reorder(from: $0, to: $1) }
+                }
+                .environment(\.editMode, .constant(.active))
+                .scrollContentBackground(.hidden)
+                .background(Color.paper)
+                .navigationTitle("Reorder exercises")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { reordering = false }
+                    }
+                }
+            }
+            .tint(Color.iris)
         }
         .sheet(item: $countdown) { timer in
             if let move = draft.moves.first(where: { $0.rows.contains { $0.id == timer.id } }),
