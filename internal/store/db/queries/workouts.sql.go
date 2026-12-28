@@ -11,7 +11,7 @@ import (
 )
 
 const addSet = `-- name: AddSet :exec
-INSERT INTO sets (workout_id, position, exercise, reps, weight, unit, completed, exercise_id, rir, duration_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sets (workout_id, position, exercise, reps, weight, unit, completed, exercise_id, rir, duration_seconds, starts_card) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type AddSetParams struct {
@@ -25,6 +25,7 @@ type AddSetParams struct {
 	ExerciseID      sql.NullString  `json:"exercise_id"`
 	Rir             sql.NullInt64   `json:"rir"`
 	DurationSeconds sql.NullInt64   `json:"duration_seconds"`
+	StartsCard      int64           `json:"starts_card"`
 }
 
 func (q *Queries) AddSet(ctx context.Context, arg AddSetParams) error {
@@ -39,6 +40,7 @@ func (q *Queries) AddSet(ctx context.Context, arg AddSetParams) error {
 		arg.ExerciseID,
 		arg.Rir,
 		arg.DurationSeconds,
+		arg.StartsCard,
 	)
 	return err
 }
@@ -81,7 +83,7 @@ func (q *Queries) DeleteWorkoutSets(ctx context.Context, workoutID int64) error 
 }
 
 const listWorkoutSets = `-- name: ListWorkoutSets :many
-SELECT w.id, w.date, w.title, w.garmin_activity_id, w.notes, s.exercise, s.exercise_id, s.reps, s.weight, s.unit, s.completed, s.rir, s.duration_seconds
+SELECT w.id, w.date, w.title, w.garmin_activity_id, w.notes, s.exercise, s.exercise_id, s.reps, s.weight, s.unit, s.completed, s.rir, s.duration_seconds, s.starts_card
 FROM workouts w LEFT JOIN sets s ON s.workout_id = w.id
 WHERE w.date >= ? AND w.date <= ?
 ORDER BY w.date, w.id, s.position
@@ -106,6 +108,7 @@ type ListWorkoutSetsRow struct {
 	Completed        sql.NullInt64   `json:"completed"`
 	Rir              sql.NullInt64   `json:"rir"`
 	DurationSeconds  sql.NullInt64   `json:"duration_seconds"`
+	StartsCard       sql.NullInt64   `json:"starts_card"`
 }
 
 func (q *Queries) ListWorkoutSets(ctx context.Context, arg ListWorkoutSetsParams) ([]ListWorkoutSetsRow, error) {
@@ -131,6 +134,7 @@ func (q *Queries) ListWorkoutSets(ctx context.Context, arg ListWorkoutSetsParams
 			&i.Completed,
 			&i.Rir,
 			&i.DurationSeconds,
+			&i.StartsCard,
 		); err != nil {
 			return nil, err
 		}

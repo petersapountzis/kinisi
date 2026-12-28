@@ -39,7 +39,7 @@ func TestRoutineLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = old.Exec("DROP TABLE routines; PRAGMA user_version=13"); err != nil {
+	if _, err = old.Exec("ALTER TABLE sets DROP COLUMN starts_card; DROP TABLE routines; PRAGMA user_version=13"); err != nil {
 		t.Fatal(err)
 	}
 	old.Close()

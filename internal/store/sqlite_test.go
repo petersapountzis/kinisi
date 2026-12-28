@@ -74,7 +74,7 @@ func TestMigrateExistingDatabase(t *testing.T) {
 		t.Fatalf("legacy data: %+v %v", got, err)
 	}
 	var version int
-	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 14 {
+	if err = db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 15 {
 		t.Fatalf("migration version: %d %v", version, err)
 	}
 }
@@ -190,6 +190,7 @@ func TestVersionNineSetCompletion(t *testing.T) {
 				VALUES (1,0,'Squat',5,100,'lb',1),(1,1,'Squat',NULL,NULL,'lb',0),(1,2,'Squat',5,100,'lb',0);
 				ALTER TABLE sets DROP COLUMN rir;
 				ALTER TABLE sets DROP COLUMN duration_seconds;
+				ALTER TABLE sets DROP COLUMN starts_card;
 				ALTER TABLE workouts DROP COLUMN notes;
 				ALTER TABLE planned_sessions DROP COLUMN targets;
 				DROP TABLE routines;
@@ -213,6 +214,9 @@ func TestVersionNineSetCompletion(t *testing.T) {
 				t.Fatalf("workouts: %v, %v", got, err)
 			}
 			for i, want := range []bool{true, false, variant == "missing"} {
+				if got[0].Sets[i].StartsCard {
+					t.Errorf("legacy set %d acquired a card boundary", i)
+				}
 				if done := got[0].Sets[i].Completed; done == nil || *done != want {
 					t.Errorf("set %d: expected completed=%t", i, want)
 				}

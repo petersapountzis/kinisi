@@ -62,6 +62,7 @@ type Set struct {
 	Completed       int64           `json:"completed"`
 	Rir             sql.NullInt64   `json:"rir"`
 	DurationSeconds sql.NullInt64   `json:"duration_seconds"`
+	StartsCard      int64           `json:"starts_card"`
 }
 
 type Workout struct {

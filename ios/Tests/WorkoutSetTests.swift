@@ -75,9 +75,30 @@ struct WorkoutSetTests {
         precondition(sessions.isFinished(reopened) && sessions.activeID == 0)
         precondition(routine.sets == Routine(workout).sets && future.sets == routine.sets)
 
-        var repeated = SessionDraft(workout: workout, moves: DraftMove.make([logged, row, pending], suggestion: nil))
+        var second = workout
+        second.id = 43
+        second.sets = [logged, row, pending]
+        var repeated = SessionDraft(workout: second, moves: DraftMove.make(second.sets, suggestion: nil))
         repeated.reorder(from: IndexSet(integer: 2), to: 0)
-        precondition(DraftMove.make(repeated.payload.sets, suggestion: nil).flatMap(\.sets) == [pending, logged, row])
+        let groups = [[pending], [logged], [row]]
+        precondition(DraftMove.make(repeated.payload.sets, suggestion: nil).map(\.sets) == groups)
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        precondition(sessions.track(repeated.payload))
+        sessions.closeEditor(second.id)
+        let saved = try decoder.decode(Workout.self, from: encoder.encode(repeated.payload))
+        sessions = WorkoutSessions(defaults: defaults) {}
+        precondition(sessions.active(in: [saved]) == saved)
+        var resumed = SessionDraft(workout: saved, moves: DraftMove.make(saved.sets, suggestion: nil))
+        precondition(resumed.moves.map(\.sets) == groups)
+        let finished = try decoder.decode(Workout.self, from: encoder.encode(resumed.payload))
+        sessions.finish(finished)
+        precondition(sessions.isFinished(finished))
+        precondition(DraftMove.make(finished.sets, suggestion: nil).map(\.sets) == groups)
+        resumed.moves.removeFirst()
+        precondition(resumed.payload.sets == [logged, row])
     }
 
     static func main() throws {

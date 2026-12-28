@@ -59,22 +59,30 @@ func TestStartMixedStrengthPlan(t *testing.T) {
 		t.Fatalf("bad start: %+v", workout)
 	}
 	// Move the pending hold before the logged crunch, then resume and finish.
+	pending := workout.Sets[0]
+	pending.Completed = new(bool)
 	rir := 2
 	workout.Sets[0].RIR = &rir
 	*workout.Sets[0].Completed = true
-	workout.Sets[0], workout.Sets[1] = workout.Sets[1], workout.Sets[0]
+	// Insert a pending round immediately before the logged round of the same exercise.
+	workout.Sets[0].StartsCard = true
+	workout.Sets = []training.Set{workout.Sets[1], pending, workout.Sets[0]}
 	request("PUT", fmt.Sprintf("workouts/%d", workout.ID), encode(workout), &workout)
 	var active []training.Workout
 	request("GET", "workouts"+days, "", &active)
-	if len(active) != 1 || len(active[0].Sets) != 2 {
+	if len(active) != 1 || len(active[0].Sets) != 3 {
 		t.Fatalf("missing active workout: %+v", active)
 	}
 	workout = active[0]
-	hold, rep := workout.Sets[0], workout.Sets[1]
+	hold, rep := workout.Sets[0], workout.Sets[2]
+	if workout.Sets[1].Exercise != "Crunch" || *workout.Sets[1].Completed || workout.Sets[1].StartsCard || !rep.StartsCard {
+		t.Fatalf("lost separate crunch cards: %+v", workout.Sets)
+	}
 	if hold.Exercise != "Plank" || *hold.Completed || rep.Exercise != "Crunch" || !*rep.Completed || rep.RIR == nil || *rep.RIR != rir {
 		t.Fatalf("lost order or progress: %+v", workout)
 	}
 	*workout.Sets[0].Completed = true
+	*workout.Sets[1].Completed = true
 	request("PUT", fmt.Sprintf("workouts/%d", workout.ID), encode(workout), &workout)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
@@ -87,10 +95,13 @@ func TestStartMixedStrengthPlan(t *testing.T) {
 	request("GET", "plans"+days, "", &plans)
 	var saved []training.Workout
 	request("GET", "workouts"+days, "", &saved)
-	if len(plans) != 0 || len(saved) != 1 || saved[0].Notes != "Two rounds" || len(saved[0].Sets) != 2 {
+	if len(plans) != 0 || len(saved) != 1 || saved[0].Notes != "Two rounds" || len(saved[0].Sets) != 3 {
 		t.Fatalf("plans %+v workouts %+v", plans, saved)
 	}
-	hold, rep = saved[0].Sets[0], saved[0].Sets[1]
+	hold, rep = saved[0].Sets[0], saved[0].Sets[2]
+	if !*saved[0].Sets[1].Completed || saved[0].Sets[1].StartsCard || !rep.StartsCard {
+		t.Fatalf("lost finished card boundary: %+v", saved[0].Sets)
+	}
 	if rep.RIR == nil || *rep.RIR != 2 || hold.Reps != nil || hold.DurationSeconds == nil || *hold.DurationSeconds != 45 || !*hold.Completed {
 		t.Fatalf("lost logged data: %+v", saved)
 	}
