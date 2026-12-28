@@ -262,3 +262,55 @@ func TestAutomaticStrengthLinkReconsideredWhenAmbiguous(t *testing.T) {
 		t.Fatalf("explicit link lost: %+v %v", got, err)
 	}
 }
+
+func TestRunPlanReconciliation(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "kinisi.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	const day = "2026-12-23"
+	save := func(kind, status string) {
+		p := training.Plan{Date: day, Title: "Easy 5 mi", Kind: kind, Status: status}
+		if err := db.SavePlan(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("run", "planned")
+	save("strength", "planned")
+	save("run", "skipped")
+	meters := 4.8 * 1609.344
+	run := garmin.Activity{ID: 1, Type: garmin.ActivityType{Key: "trail_running"}, StartLocal: day + " 23:30:00", Distance: &meters}
+	bike := run
+	bike.ID, bike.Type.Key = 2, "cycling"
+	sync := func(rows ...garmin.Activity) {
+		if err := db.ImportActivities(ctx, rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(status string) {
+		plans, err := db.Plans(ctx, day, day)
+		if err != nil || len(plans) < 3 || plans[0].Status != status || plans[0].Title != "Easy 5 mi" || plans[1].Status != "planned" || plans[2].Status != "skipped" {
+			t.Fatalf("want %s, got %+v %v", status, plans, err)
+		}
+	}
+	sync(bike)
+	check("planned")
+	for range 2 {
+		sync(run)
+		check("completed")
+	}
+	rows, err := db.Activities(ctx, day, day)
+	if err != nil || len(rows) != 2 || *rows[0].Distance != meters {
+		t.Fatalf("activities %+v %v", rows, err)
+	}
+	run.ID = 3
+	sync(run)
+	check("planned")
+	run.StartLocal = "2026-12-24"
+	sync(run)
+	check("completed")
+	save("run", "planned")
+	check("planned")
+}
