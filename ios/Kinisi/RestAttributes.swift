@@ -21,10 +21,11 @@ extension Workout {
     var upcomingSet: UpcomingSet? {
         guard let index = sets.firstIndex(where: { !$0.completed }) else { return nil }
         let row = sets[index]
-        let prior = sets[..<index].reversed().prefix {
-            $0.exercise == row.exercise && $0.exerciseId == row.exerciseId
+        var start = index
+        while start > 0, sets[start].continuesCard(after: sets[start - 1]) {
+            start -= 1
         }
-        return .init(key: "\(id)/\(index)/\(row.exercise)", exercise: row.exercise, number: prior.count + 1,
+        return .init(key: "\(id)/\(index)/\(row.exercise)", exercise: row.exercise, number: index - start + 1,
                      reps: row.reps, seconds: row.durationSeconds,
                      load: row.weight.map { "\($0.formatted()) \(row.unit)" })
     }

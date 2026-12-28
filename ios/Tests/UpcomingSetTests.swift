@@ -1,4 +1,4 @@
-// swiftc ios/Kinisi/{Models,RestAttributes}.swift ios/Tests/UpcomingSetTests.swift -o /tmp/upcoming-tests && /tmp/upcoming-tests
+// swiftc ios/Kinisi/{Models,WorkoutEditor,RestAttributes}.swift ios/Tests/UpcomingSetTests.swift -o /tmp/upcoming-tests && /tmp/upcoming-tests
 import Foundation
 
 @main
@@ -24,5 +24,17 @@ struct UpcomingSetTests {
         precondition(workout.upcomingSet?.key != last.key)
         workout.sets[3].completed = true
         precondition(workout.upcomingSet == nil)
+
+        let press = LiftSet(exercise: "Press", reps: 6, weight: 45)
+        workout.sets = [LiftSet(exercise: "Press", completed: true), LiftSet(exercise: "Row"), press]
+        var draft = SessionDraft(workout: workout, moves: DraftMove.make(workout.sets, suggestion: nil))
+        draft.reorder(from: IndexSet(integer: 2), to: 1)
+        precondition(draft.payload.upcomingSet?.target == "Set 1 · 6 reps · 45 lb")
+        draft.moves[1].rows.append(DraftSet(reps: "6", weight: "45"))
+        draft.moves[1].rows[0].completed = true
+        precondition(draft.payload.upcomingSet?.number == 2)
+
+        workout.sets = [LiftSet(exercise: "Press", completed: true), LiftSet(exercise: "Press", durationSeconds: 30)]
+        precondition(workout.upcomingSet?.number == 1)
     }
 }

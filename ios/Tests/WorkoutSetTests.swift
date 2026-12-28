@@ -40,6 +40,67 @@ struct WorkoutSetTests {
         precondition(source.workoutToStart(on: Day.key()).sourcePlanId == source.id)
     }
 
+    @MainActor static func checkReorder() throws {
+        let logged = LiftSet(exercise: "Press", reps: 8, weight: 42.5, unit: "kg", completed: true, rir: 1)
+        let pending = LiftSet(exercise: "Press", reps: 6, weight: 45, unit: "kg")
+        let hold = LiftSet(exercise: "Hold", completed: true, durationSeconds: 30)
+        let row = LiftSet(exercise: "Row", reps: 10)
+        let original = [logged, pending, hold, row]
+        let workout = Workout(id: 42, date: Day.key(), title: "Upper", sets: original, notes: "Slow")
+        let routine = Routine(workout)
+        let future = routine.plan(on: "2030-01-01")
+        let cards = DraftMove.make(original, suggestion: nil)
+        var draft = SessionDraft(workout: workout, moves: cards)
+        draft.reorder(from: IndexSet(integer: 2), to: 0)
+        precondition(draft.moves == [cards[2], cards[0], cards[1]])
+        draft.reorder(from: IndexSet(integer: 1), to: 3)
+        precondition(draft.moves == [cards[2], cards[1], cards[0]])
+        draft.reorder(from: IndexSet(integer: 1), to: 0)
+        precondition(draft.moves == [cards[1], cards[2], cards[0]])
+        precondition(draft.done == 2 && draft.total == 4 && draft.issue == nil)
+
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var sessions = WorkoutSessions(defaults: defaults) {}
+        precondition(sessions.track(draft.payload))
+        sessions.closeEditor(workout.id)
+        let data = try JSONEncoder().encode(draft.payload)
+        let reopened = try JSONDecoder().decode(Workout.self, from: data)
+        sessions = WorkoutSessions(defaults: defaults) {}
+        precondition(sessions.active(in: [reopened]) == reopened)
+        precondition(reopened.sets == [hold, row, logged, pending] && reopened.notes == workout.notes)
+        precondition(DraftMove.make(reopened.sets, suggestion: nil).map(\.sets) == [[hold], [row], [logged, pending]])
+        sessions.finish(reopened)
+        precondition(sessions.isFinished(reopened) && sessions.activeID == 0)
+        precondition(routine.sets == Routine(workout).sets && future.sets == routine.sets)
+
+        var second = workout
+        second.id = 43
+        second.sets = [logged, row, pending]
+        var repeated = SessionDraft(workout: second, moves: DraftMove.make(second.sets, suggestion: nil))
+        repeated.reorder(from: IndexSet(integer: 2), to: 0)
+        let groups = [[pending], [logged], [row]]
+        precondition(DraftMove.make(repeated.payload.sets, suggestion: nil).map(\.sets) == groups)
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        precondition(sessions.track(repeated.payload))
+        sessions.closeEditor(second.id)
+        let saved = try decoder.decode(Workout.self, from: encoder.encode(repeated.payload))
+        sessions = WorkoutSessions(defaults: defaults) {}
+        precondition(sessions.active(in: [saved]) == saved)
+        var resumed = SessionDraft(workout: saved, moves: DraftMove.make(saved.sets, suggestion: nil))
+        precondition(resumed.moves.map(\.sets) == groups)
+        let finished = try decoder.decode(Workout.self, from: encoder.encode(resumed.payload))
+        sessions.finish(finished)
+        precondition(sessions.isFinished(finished))
+        precondition(DraftMove.make(finished.sets, suggestion: nil).map(\.sets) == groups)
+        resumed.moves.removeFirst()
+        precondition(resumed.payload.sets == [logged, row])
+    }
+
     static func checkSetEditor() throws {
         let pending = DraftSet(reps: "10", weight: "100")
         var edit = pending.logDraft
@@ -65,7 +126,8 @@ struct WorkoutSetTests {
         precondition(DraftMove(name: "Hold", rows: [hold]).sets[0].rir == nil)
     }
 
-    static func main() throws {
+    @MainActor static func main() throws {
+        try checkReorder()
         try checkSetEditor()
         try checkCopies()
         for rating in [-1, 6] {

@@ -10,6 +10,7 @@ import (
 )
 
 type Set struct {
+	StartsCard      bool     `json:"starts_card,omitempty"`
 	Exercise        string   `json:"exercise"`
 	ExerciseID      *string  `json:"exercise_id,omitempty"`
 	DurationSeconds *int     `json:"duration_seconds,omitempty"`
