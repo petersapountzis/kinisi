@@ -88,7 +88,7 @@ Tap a draft to review and edit the date, exercises and loads. Tap **Save** for e
 
 Each request uses your OpenAI API account. The phone sends the prompt, up to three previous exchanges with draft summaries, local date, weekly goals, 28 days of completed sets and activity summaries, seven days of upcoming plan titles and targets, and Kinisi’s exercise dictionary. Both windows include today. Existing notes, routes, heart rate and profile name are excluded. Only include information in prompts and plan titles that you want to share.
 
-The on-device Go bridge calls the Responses API with `gpt-4.1-mini`, strict [structured output](internal/coach/schedule.schema.json) and `store: false`. It validates up to seven new strength or run sessions over the next 28 days. Run instructions use plan notes. A clarification or safety response has no saveable sessions. Review model suggestions before training.
+The on-device Go bridge calls the Responses API with [`gpt-6-luna`](https://developers.openai.com/api/docs/models/gpt-6-luna), strict [structured output](internal/coach/schedule.schema.json) and `store: false`. It sets reasoning effort to `none` to leave the 4,096 output tokens available for the draft within a 60-second timeout. It validates up to seven new strength or run sessions over the next 28 days. Run instructions use plan notes. A clarification or safety response has no saveable sessions. Review model suggestions before training.
 
 Rebuild with `bash scripts/build-mobile.sh` after changing the bridge. Run `go test ./mobile -run Planner` and the command in [WorkoutPlannerTests.swift](ios/Tests/WorkoutPlannerTests.swift) for synthetic tests that make no live API requests.
 

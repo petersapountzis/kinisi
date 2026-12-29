@@ -65,7 +65,7 @@ type trainingRequest struct {
 // GenerateWorkouts receives a personal API key for this request only. It never
 // opens the database. The phone saves approved drafts through the plan editor.
 func GenerateWorkouts(key, body string) (string, error) {
-	g, err := coachopenai.NewConfiguredClient(key, "gpt-4.1-mini")
+	g, err := coachopenai.NewConfiguredClient(key, coachopenai.PlannerModel)
 	if err != nil {
 		return "", errors.New("Add your OpenAI key in Profile.")
 	}

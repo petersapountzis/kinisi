@@ -16,6 +16,8 @@ import (
 
 const maxResponse = 2 << 20
 
+const PlannerModel = "gpt-6-luna"
+
 // Error contains only safe, client-defined information.
 type Error struct {
 	Kind   Kind
@@ -78,12 +80,17 @@ func (c *Client) Generate(ctx context.Context, instructions, input string, schem
 	if !isObject(schema) {
 		return nil, &Error{Kind: InvalidSchema}
 	}
-	payload, err := json.Marshal(map[string]any{
+	request := map[string]any{
 		"model": c.model, "instructions": instructions, "input": input, "store": false, "max_output_tokens": 4096,
 		"text": map[string]any{"format": map[string]any{
 			"type": "json_schema", "name": "proposal", "strict": true, "schema": schema,
 		}},
-	})
+	}
+	if c.model == PlannerModel {
+		// Keep Luna's default reasoning from consuming the draft's output budget.
+		request["reasoning"] = map[string]string{"effort": "none"}
+	}
+	payload, err := json.Marshal(request)
 	if err != nil {
 		return nil, &Error{Kind: InvalidSchema}
 	}
