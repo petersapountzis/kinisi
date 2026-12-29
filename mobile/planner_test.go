@@ -22,7 +22,7 @@ func (f testGenerator) Generate(_ context.Context, _, input string, schema json.
 	return []byte(f(input, schema)), nil
 }
 
-const requestJSON = `{"conversation":[{"prompt":"Train tomorrow","reply":"How long?","drafts":[]}],"prompt":"45 minute upper body workout plus my Sunday run","today":"2027-01-04","weekly_goals":{"lifts":3,"runs":2,"miles":12},"history":[{"date":"2026-12-08","kind":"strength","sets":[{"exercise":"Bench Press","reps":8,"weight":135,"unit":"lb"}]}],"upcoming":[{"date":"2027-01-10","kind":"run","title":"Long run"}]}`
+const requestJSON = `{"conversation":[{"prompt":"Train tomorrow","reply":"Easy session","drafts":[{"date":"2027-01-05","kind":"run","title":"Recovery jog"}]}],"prompt":"45 minute upper body workout plus my Sunday run","today":"2027-01-04","weekly_goals":{"lifts":3,"runs":2,"miles":12},"history":[{"date":"2026-12-08","kind":"strength","sets":[{"exercise":"Bench Press","reps":8,"weight":135,"unit":"lb"}]}],"upcoming":[{"date":"2027-01-10","kind":"run","title":"Long run"}]}`
 const scheduleJSON = `{"action":"propose","message":"Based on your recent sets","sessions":[{"date":"2027-01-04","title":"Strength","kind":"strength","notes":"Rest 90s","exercises":[{"exercise_id":"364","sets":3,"reps":8,"seconds":null,"weight":50,"unit":"lb"},{"exercise_id":"369","sets":1,"reps":null,"seconds":30,"weight":null,"unit":"kg"}]},{"date":"2027-01-08","title":"Easy run","kind":"run","notes":"30 minutes easy","exercises":[]}]}`
 
 func TestHistoryPlanner(t *testing.T) {
@@ -30,7 +30,7 @@ func TestHistoryPlanner(t *testing.T) {
 	output := scheduleJSON
 	generator := testGenerator(func(input string, schema json.RawMessage) string {
 		calls++
-		for _, field := range []string{"Train tomorrow", "How long?", "45 minute", "Long run", `"weight":135`, `"lifts":3`, `"364":"Leg Curl"`} {
+		for _, field := range []string{"Train tomorrow", "Easy session", "Recovery jog", "45 minute", "Long run", `"weight":135`, `"lifts":3`, `"364":"Leg Curl"`} {
 			if !strings.Contains(input, field) {
 				t.Errorf("provider missing %s", field)
 			}
@@ -99,16 +99,41 @@ func TestPlannerPersonalKey(t *testing.T) {
 	original := http.DefaultTransport
 	defer func() { http.DefaultTransport = original }()
 	const key = "sk-synthetic-planner-test"
+	t.Setenv("KINISI_OPENAI_MODEL", "server-only")
 	status := 200
+	output := scheduleJSON
 	http.DefaultTransport = fakeTransport(func(r *http.Request) (*http.Response, error) {
 		if r.Method != "POST" || r.URL.String() != "https://api.openai.com/v1/responses" || r.Header.Get("Authorization") != "Bearer "+key {
 			t.Fatal("unexpected API destination or authorization")
 		}
 		body, err := io.ReadAll(r.Body)
-		if err != nil || bytes.Contains(body, []byte(key)) || !bytes.Contains(body, []byte(`"strict":true`)) || !bytes.Contains(body, []byte(`"store":false`)) {
+		var payload struct {
+			Model     string
+			Store     *bool
+			MaxTokens int `json:"max_output_tokens"`
+			Reasoning struct{ Effort string }
+			Text      struct {
+				Format struct {
+					Type   string
+					Strict bool
+					Schema json.RawMessage
+				}
+			}
+		}
+		if err != nil || bytes.Contains(body, []byte(key)) || json.Unmarshal(body, &payload) != nil {
 			t.Fatal("invalid request payload")
 		}
-		text, _ := json.Marshal(scheduleJSON)
+		if payload.Model != "gpt-6-luna" || payload.Reasoning.Effort != "none" {
+			t.Fatal("expected Luna with reasoning disabled")
+		}
+		format := payload.Text.Format
+		var schema bytes.Buffer
+		if payload.Store == nil || *payload.Store || payload.MaxTokens != 4096 ||
+			format.Type != "json_schema" || !format.Strict || json.Compact(&schema, []byte(coach.ScheduleSchema)) != nil ||
+			!bytes.Equal(format.Schema, schema.Bytes()) {
+			t.Fatal("unexpected storage, token limit or schedule schema")
+		}
+		text, _ := json.Marshal(output)
 		result := `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":` + string(text) + `}]}]}`
 		if status != 200 {
 			result = key
@@ -118,6 +143,14 @@ func TestPlannerPersonalKey(t *testing.T) {
 	data, err := GenerateWorkouts(key, requestJSON)
 	if err != nil || strings.Contains(data, key) || !strings.Contains(data, "Leg Curl") {
 		t.Fatal("invalid draft", err)
+	}
+	for _, action := range []string{"clarify", "safety_stop"} {
+		output = `{"action":"` + action + `","message":"No draft","sessions":[]}`
+		data, err = GenerateWorkouts(key, requestJSON)
+		var reply coach.Drafts
+		if err != nil || json.Unmarshal([]byte(data), &reply) != nil || reply.Action != action || len(reply.Plans) != 0 {
+			t.Fatalf("expected %s without drafts", action)
+		}
 	}
 	for _, status = range []int{401, 429, 500} {
 		data, err = GenerateWorkouts(key, requestJSON)
